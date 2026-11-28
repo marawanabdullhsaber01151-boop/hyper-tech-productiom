@@ -8,7 +8,9 @@ import { AUDIT_FORK_TOLERATED_BEFORE, emptyChainState, verifyAuditBatch } from "
 import { loadSettingValues } from "./settingsStore";
 import { backupHealth, type LastRun } from "./backupCore";
 import { outboxHealth } from "./outboxCore";
-import { configHint, summarizeDead, summarizeFailures, type DeadRow, type FailureRow } from "./deliveryDiagnosis";
+import { TRANSFER_STUCK_HOURS } from "./transferCore";
+import { drainOutbox } from "./outbox";
+import { configHint, suggestAction, summarizeDead, summarizeFailures, type DeadRow, type FailureRow } from "./deliveryDiagnosis";
 import { getChannelAdapter } from "./channels/registry";
 import { taskHealth } from "./humanTaskCore";
 import { DEPARTMENTS, getNavForRole } from "./departments";
@@ -133,6 +135,10 @@ const DEFS: CheckDef[] = [
     group: "base",
     title: "الرسائل والإشعارات المعلّقة",
     run: async () => {
+      // علاج ذاتي: لو في أحداث مستحقة من أكتر من 10 دقايق يبقى عامل GitHub مش شغال، فنصرّف دفعة صغيرة بنفسنا
+      // (آمنة مع التشغيل المتزامن: SKIP LOCKED) قبل ما نعدّ. أي خطأ هنا مايوقفش الفحص.
+      const lagging = await rows<{ n: number }>(sql`SELECT count(*)::int AS n FROM outbox_events WHERE status = 'pending' AND next_attempt_at <= now() - interval '10 minutes'`);
+      if (Number(lagging[0]?.n ?? 0) > 0) await drainOutbox({ limit: 25, deadlineMs: 6_000 }).catch(() => undefined);
       const r = await rows<{ pending: number; retrying: number; dead: number; oldest_due: string | Date | null }>(sql`
         SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending,
                count(*) FILTER (WHERE status = 'pending' AND attempts > 0)::int AS retrying,
@@ -147,6 +153,13 @@ const DEFS: CheckDef[] = [
           SELECT event_type, (array_agg(last_error ORDER BY id DESC))[1] AS last_error, count(*)::int AS n
           FROM outbox_events WHERE status = 'dead' GROUP BY event_type`);
         out.examples = summarizeDead(why);
+      }
+      // وسبب إعادة المحاولة (آخر خطأ للأحداث اللي بتتعاد) عشان نعرف إن المشكلة في القناة مش في العامل
+      if (Number(x?.retrying ?? 0) > 0) {
+        const why = await rows<DeadRow>(sql`
+          SELECT event_type, (array_agg(last_error ORDER BY id DESC))[1] AS last_error, count(*)::int AS n
+          FROM outbox_events WHERE status = 'pending' AND attempts > 0 GROUP BY event_type`);
+        out.examples = [...(out.examples ?? []), ...summarizeDead(why)].slice(0, 6);
       }
       return out;
     },
@@ -493,7 +506,7 @@ const DEFS: CheckDef[] = [
         examples,
         status: statusFromCount(n, { warnAt: 1, badAt: 10 }),
         message: `${countWord(n, { one: "رسالة", two: "رسالتين", few: "رسائل", many: "رسالة" })} للعملاء فشل إرسالها آخر ٢٤ ساعة (كود تفعيل أو إشعار). العميل ممكن يكون مستني كود ومش جاي.`,
-        action: "راجع إعدادات قنوات الإرسال (SMS/واتساب/إيميل) في إعدادات البوابة، وأعد إرسال الكود للعملاء المتأثرين.",
+        action: suggestAction(failed) ?? "راجع إعدادات قنوات الإرسال (SMS/واتساب/إيميل) في إعدادات البوابة، وأعد إرسال الكود للعملاء المتأثرين.",
         count: n,
         href: "/v2/admin/portal-customers/settings",
       };
@@ -536,6 +549,29 @@ const DEFS: CheckDef[] = [
       return { status: "bad", message: `${countWord(r.length, { one: "صنف", two: "صنفين", few: "أصناف", many: "صنف" })} إجماليه مش مساوي لمجموع أرصدته في المخازن، وده معناه إن حد عدّل الرصيد من برّه النظام.`, action: "بلّغ المهندس يراجع الصنف قبل ما تكمل حركات عليه.", count: r.length, examples: r.map((x) => `${x.name}: إجمالي ${x.qty}، مجموع المخازن ${x.bq}`), href: "/v2/staff/stock" };
     },
   },
+  {
+    id: "transfers_stuck",
+    group: "stock",
+    title: "تحويلات بين المخازن مستنية الاستلام",
+    run: async () => {
+      const r = await rows<{ number: string | null; from_name: string; to_name: string; hours: number }>(sql`
+        SELECT t.number, f.name AS from_name, w.name AS to_name, floor(extract(epoch FROM (now() - t.created_at)) / 3600)::int AS hours
+        FROM warehouse_transfers t
+        JOIN warehouses f ON f.id = t.from_warehouse_id JOIN warehouses w ON w.id = t.to_warehouse_id
+        WHERE t.status = 'sent' AND t.created_at < now() - make_interval(hours => ${TRANSFER_STUCK_HOURS})
+        ORDER BY t.created_at LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "مفيش تحويل بين المخازن متأخر عن الاستلام." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "تحويل", two: "تحويلين", few: "تحويلات", many: "تحويل" })} مستني الاستلام من أكتر من ${TRANSFER_STUCK_HOURS} ساعة، والكمية طالعة من مخزن المرسل ومالهاش مكان لحد ما حد يأكّد.`,
+        action: "كلّم أمين المخزن المستلم يأكّد الاستلام أو يرفض، أو خلّي المرسل يلغي التحويل.",
+        count: r.length,
+        examples: r.map((x) => `${x.number ?? "—"}: ${x.from_name} ← ${x.to_name} (من ${x.hours} ساعة)`),
+        href: "/v2/staff/warehouse-transfers",
+      };
+    },
+  },
+
 
   // ───────── الأخطاء ─────────
   {
@@ -547,8 +583,9 @@ const DEFS: CheckDef[] = [
       void purgeOldErrorEvents().catch(() => undefined);
       const n = await count(sql`SELECT count(*)::int AS n FROM app_error_events WHERE created_at > now() - interval '1 day'`);
       if (!n) return { status: "ok", message: "مفيش أخطاء غير متوقعة آخر ٢٤ ساعة." };
-      const top = await rows<{ path: string; method: string; n: number; ref: string }>(sql`
-        SELECT path, method, count(*)::int AS n, (array_agg(reference ORDER BY created_at DESC))[1] AS ref
+      const top = await rows<{ path: string; method: string; n: number; ref: string; msg: string | null }>(sql`
+        SELECT path, method, count(*)::int AS n, (array_agg(reference ORDER BY created_at DESC))[1] AS ref,
+               (array_agg(message ORDER BY created_at DESC))[1] AS msg
         FROM app_error_events WHERE created_at > now() - interval '1 day'
         GROUP BY path, method ORDER BY n DESC LIMIT 5`);
       return {
@@ -556,7 +593,7 @@ const DEFS: CheckDef[] = [
         message: `حصل ${countWord(n, { one: "خطأ واحد", two: "خطآن", few: "أخطاء", many: "خطأ" })} غير متوقع آخر ٢٤ ساعة. يعني في شاشة أو عملية فشلت مع مستخدم.`,
         action: "ابعت المرجع (ERR-…) للدعم الفني عشان يوصل للسبب بالظبط. لو الأخطاء في نفس المكان، هو ده المكان المعطّل.",
         count: n,
-        examples: top.map((t) => `${t.path} (${t.n} مرة) — مرجع ${t.ref}`),
+        examples: top.map((t) => `${t.path} (${t.n} مرة) — ${(t.msg ?? "").replace(/\s+/g, " ").trim().slice(0, 110) || "من غير رسالة"} — مرجع ${t.ref}`),
       };
     },
   },

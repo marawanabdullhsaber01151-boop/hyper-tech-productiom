@@ -45,4 +45,28 @@ describe("تشخيص الفحوصات", () => {
     expect(blk).toContain("summarizeDead");
     expect(blk).toContain("last_error");
   });
+  it("علاج ذاتي: لو في مستحق متأخر الفحص بيصرّف دفعة صغيرة قبل العدّ، وبيعرض سبب إعادة المحاولة", () => {
+    const blk = sys.split('id: "outbox"')[1]!.split("id: \"human_tasks\"")[0]!;
+    expect(blk).toContain("drainOutbox({ limit: 25");
+    expect(blk).toContain("interval '10 minutes'");
+    expect(blk).toContain("attempts > 0");
+    expect(blk.indexOf("drainOutbox(")).toBeLessThan(blk.indexOf("count(*) FILTER"));
+  });
+  it("أخطاء السيرفر بتعرض رسالة الخطأ مع المرجع", () => {
+    const blk = sys.split('id: "recent_errors"')[1]!.split("export const HEALTH_CHECK_IDS")[0]!;
+    expect(blk).toContain("array_agg(message");
+    expect(blk).toContain("مرجع");
+  });
+  it("النصيحة بتتحدد من أكتر سبب (suggestAction)", () => {
+    expect(sys).toContain("suggestAction(failed)");
+  });
+  it("workflow التصريف بيفشل بوضوح لو الأسرار ناقصة", () => {
+    const y = read(".github/workflows/outbox-drain.yml");
+    expect(y).toContain("::error::");
+    expect(y).not.toMatch(/::warning::[\s\S]*exit 0/);
+  });
+  it("preflight مابيحسبش التعليقات كـDROP/TRUNCATE", () => {
+    const p = read("scripts/migration-preflight.mjs");
+    expect(p).toContain('startsWith("--")');
+  });
 });

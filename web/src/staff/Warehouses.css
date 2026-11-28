@@ -8,3 +8,4 @@
 .wh-pills { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .wh-keep { display: grid; gap: var(--sp-2); }
 .wh-parts { font-size: var(--fs-xs); color: var(--c-text-3); }
+.wt-line { display: grid; gap: var(--sp-2); grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); align-items: end; padding-block: var(--sp-2); border-block-end: 1px solid var(--c-border-1); }

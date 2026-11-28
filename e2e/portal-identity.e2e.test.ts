@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
+import { PORTAL_PERMISSION_KEYS } from "../src/lib/portalPermissions";
 
 const enabled = Boolean(process.env.E2E_DATABASE_URL && process.env.E2E_ADMIN_PASSWORD);
 const suite = describe.skipIf(!enabled);
@@ -112,7 +113,8 @@ suite("plan 02 — identity, team, join, permissions (HTTP + PostgreSQL)", () =>
 
   it("a freshly approved company has an owner with every permission and a join code", async () => {
     expect(A.member.isOwner).toBe(true);
-    expect(A.member.permissions.length).toBe(21);
+    // مالك الشركة بياخد كل الصلاحيات المعرّفة فعلًا (مش رقم ثابت يتنسي لما نضيف صلاحية)
+    expect([...A.member.permissions].sort()).toEqual([...PORTAL_PERMISSION_KEYS].sort());
     expect(codeA).toMatch(/^HT-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
     expect(codeA).not.toBe(codeB);
   });

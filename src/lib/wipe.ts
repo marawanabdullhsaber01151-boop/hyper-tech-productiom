@@ -5,6 +5,7 @@ import {
   db,
   notificationsTable,
   stockMovementsTable,
+  warehouseTransfersTable,
   qualityInspectionsTable,
   productionRequestsTable,
   productionWorkflowOrdersTable,
@@ -58,6 +59,7 @@ export async function wipeEverythingExcept(
 
     // ✅ الترتيب: الفرعي أولاً ثم الأساسي، عشان ميحصلش تعارض روابط (Foreign Keys)
     await wipe("notifications", notificationsTable);
+    await wipe("warehouse_transfers", warehouseTransfersTable, "number"); // التحويلات (سطورها بتتمسح بالـcascade) قبل الحركات والأصناف
     await wipe("stock_movements", stockMovementsTable);
     await wipe("quality_inspections", qualityInspectionsTable);
     await wipe("production_requests", productionRequestsTable, "requestNumber");

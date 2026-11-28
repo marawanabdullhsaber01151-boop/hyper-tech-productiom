@@ -1,6 +1,6 @@
 /** @format */
 import { describe, expect, it } from "vitest";
-import { channelText, configHint, errorCodeText, summarizeDead, summarizeFailures } from "./deliveryDiagnosis";
+import { channelText, configHint, errorCodeText, suggestAction, summarizeDead, summarizeFailures } from "./deliveryDiagnosis";
 
 describe("errorCodeText", () => {
   it("أكواد المزوّدين", () => {
@@ -52,5 +52,21 @@ describe("summarizeDead + configHint", () => {
   it("تلميح الإعداد", () => {
     expect(configHint({ sms: false, email: false })).toMatch(/مش|ولا/);
     expect(configHint({ sms: true, email: false })).toBeNull();
+  });
+});
+
+describe("أكواد SMTP والمطلوب عمله", () => {
+  it("eauth بيتشرح", () => {
+    expect(errorCodeText("eauth")).toMatch(/كلمة سر|المستخدم/);
+    expect(errorCodeText("etimedout")).toMatch(/مهلة/);
+    expect(errorCodeText("econnection")).toMatch(/نوصل/);
+    expect(errorCodeText("smtp_error")).toMatch(/SMTP/);
+  });
+  it("النصيحة بحسب أكتر سبب", () => {
+    expect(suggestAction([{ channel: "email", error_code: "eauth", n: 6 }, { channel: "sms", error_code: "failed", n: 1 }])).toMatch(/SMTP_PASS/);
+    expect(suggestAction([{ channel: "email", error_code: "http_401", n: 2 }])).toMatch(/مفتاح/);
+    expect(suggestAction([{ channel: "email", error_code: "http_429", n: 2 }])).toMatch(/الباقة/);
+    expect(suggestAction([{ channel: "sms", error_code: "failed", n: 2 }])).toBeNull();
+    expect(suggestAction([])).toBeNull();
   });
 });

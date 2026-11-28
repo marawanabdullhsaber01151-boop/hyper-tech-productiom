@@ -25,8 +25,10 @@ for (const file of files) {
   const number = file.slice(0, 4);
   if (seenNumbers.has(number)) blockers.push(`duplicate migration number: ${number}`);
   seenNumbers.add(number);
-  const content = readFileSync(path.join(migrationsDir, file), "utf8");
-  if (!content.trim()) blockers.push(`empty migration: ${file}`);
+  const raw = readFileSync(path.join(migrationsDir, file), "utf8");
+  if (!raw.trim()) blockers.push(`empty migration: ${file}`);
+  // التعليقات (زي سطر Rollback: DROP TABLE) مش SQL منفّذ، فمايتحسبوش كتحذير
+  const content = raw.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
   if (/\bDROP\s+(TABLE|SCHEMA|DATABASE)\b/i.test(content)) {
     warnings.push(`destructive SQL requires review: ${file}`);
   }

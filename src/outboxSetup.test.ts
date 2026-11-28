@@ -90,12 +90,13 @@ describe("التشغيل", () => {
     const v = JSON.parse(read("vercel.json")) as { crons: unknown[] };
     expect(v.crons.length).toBe(2);
   });
-  it("workflow كل 15 دقيقة، بيتخطى بتحذير لو الأسرار ناقصة، والسر في الهيدر بس", () => {
+  it("workflow كل 15 دقيقة، بيفشل بوضوح لو الأسرار ناقصة (مش بيتخطى في صمت)، والسر في الهيدر بس", () => {
     const y = read(".github/workflows/outbox-drain.yml");
     expect(y).toMatch(/cron: "\*\/15 \* \* \* \*"/);
     expect(y).toContain("secrets.APP_BASE_URL");
     expect(y).toContain("secrets.CRON_SECRET");
-    expect(y).toContain("::warning::");
+    expect(y).toContain("::error::");
+    expect(y).not.toContain("::warning::");
     expect(y).toContain('-H "Authorization: Bearer ${CRON_SECRET}"');
     expect(y).not.toMatch(/\?.*CRON_SECRET/);
   });

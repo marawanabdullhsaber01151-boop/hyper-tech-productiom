@@ -124,6 +124,27 @@ try {
     check("مسح المخزن بيمسح تعيينات أمنائه", r.length === 0);
   }
 
+  // ───── هجرة 0112: التحويلات بين المخازن ─────
+  const { rows: tbl } = await c.query(`SELECT to_regclass('warehouse_transfers') AS t, to_regclass('warehouse_transfer_lines') AS l`);
+  check("جداول التحويلات موجودة (هجرة 0112)", !!tbl[0].t && !!tbl[0].l, "شغّل npm run db:migrate");
+  if (tbl[0].t && tbl[0].l) {
+    const w2 = (await c.query(`INSERT INTO warehouses (code, name, kind) VALUES ('__CHK_T__', '__chk_t__', 'wip') RETURNING id`)).rows[0].id;
+    const it = (await c.query(`INSERT INTO inventory_items (name, category, qty) VALUES ('__chk_t_item__', 'raw_material', 0) RETURNING id`)).rows[0].id;
+    await expectFail(c, "تحويل لنفس المخزن مرفوض", `INSERT INTO warehouse_transfers (from_warehouse_id, to_warehouse_id) VALUES ($1, $1)`, [wh.raw], "warehouse_transfers_distinct_chk");
+    await expectFail(c, "حالة تحويل غلط مرفوضة", `INSERT INTO warehouse_transfers (from_warehouse_id, to_warehouse_id, status) VALUES ($1, $2, 'lost')`, [wh.raw, w2], "warehouse_transfers_status_chk");
+    const tid = (await c.query(`INSERT INTO warehouse_transfers (from_warehouse_id, to_warehouse_id) VALUES ($1, $2) RETURNING id`, [wh.raw, w2])).rows[0].id;
+    await expectFail(c, "كمية مرسلة صفر مرفوضة", `INSERT INTO warehouse_transfer_lines (transfer_id, item_id, qty_sent) VALUES ($1, $2, 0)`, [tid, it], "warehouse_transfer_lines_sent_chk");
+    await c.query(`INSERT INTO warehouse_transfer_lines (transfer_id, item_id, qty_sent) VALUES ($1, $2, 5)`, [tid, it]);
+    await expectFail(c, "نفس الصنف مرتين في تحويل واحد مرفوض", `INSERT INTO warehouse_transfer_lines (transfer_id, item_id, qty_sent) VALUES ($1, $2, 1)`, [tid, it], "warehouse_transfer_lines_item_unique");
+    await expectFail(c, "استلام أكتر من المرسل مرفوض", `UPDATE warehouse_transfer_lines SET qty_received = 6 WHERE transfer_id = $1`, [tid], "warehouse_transfer_lines_recv_chk");
+    await expectFail(c, "تغيير مخزن التحويل مرفوض", `UPDATE warehouse_transfers SET to_warehouse_id = $2 WHERE id = $1`, [tid, wh.finished], "WT_CLOSED");
+    await c.query(`UPDATE warehouse_transfers SET status = 'received', closed_at = now() WHERE id = $1`, [tid]);
+    await expectFail(c, "التحويل المقفول ماينفعش يرجع مُرسَل", `UPDATE warehouse_transfers SET status = 'sent' WHERE id = $1`, [tid], "WT_CLOSED");
+    await c.query(`DELETE FROM warehouse_transfers WHERE id = $1`, [tid]);
+    r = (await c.query(`SELECT 1 FROM warehouse_transfer_lines WHERE transfer_id = $1`, [tid])).rows;
+    check("مسح التحويل بيمسح سطوره", r.length === 0);
+  }
+
   // السلامة الشاملة على بيانات الإنتاج الحقيقية (قراءة بس)
   const { rows: bad } = await c.query(`
     SELECT i.id FROM inventory_items i

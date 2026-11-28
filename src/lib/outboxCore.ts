@@ -108,7 +108,7 @@ export function outboxHealth(stats: OutboxStats, now: Date): CheckOutcome {
     return {
       status: "warn",
       message: stats.dead > 0 ? `${stats.dead} رسالة أو إشعار فشل إرسالهم نهائيًا (باقي ${stats.pending} مستنية).` : `في ${stats.pending} رسالة أو إشعار مستنية من أكتر من ${lateHours} ساعة${stats.retrying ? `، منها ${stats.retrying} بتتعاد بعد فشل` : ""}.`,
-      action: stats.dead > 0 ? "الرسائل الفاشلة محتاجة تدخّل. راجع سبب الفشل مع الدعم الفني ثم أعد جدولتها." : "الإرسال بيتأخر. راجع تشغيلات «outbox-drain» في GitHub Actions.",
+      action: stats.dead > 0 ? "الرسائل الفاشلة محتاجة تدخّل. شوف السبب تحت، صلّحه، وبعدها اضغط «أعد محاولة الإرسال»." : "الإرسال بيتأخر. شوف سبب الفشل تحت (لو ظاهر). وراجع تشغيلات «outbox-drain» في GitHub Actions وإن أسرار APP_BASE_URL وCRON_SECRET موجودة.",
       count: stats.dead || stats.pending,
     };
   }

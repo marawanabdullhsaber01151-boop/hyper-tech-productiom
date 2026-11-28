@@ -52,5 +52,42 @@ export const warehouseKeepersTable = pgTable(
   }),
 );
 
+// التحويلات بين المخازن (هجرة 0112): sent → received | rejected | cancelled. الكمية المُرسَلة بتخرج من مخزن المرسل عند التسليم.
+export const warehouseTransfersTable = pgTable(
+  "warehouse_transfers",
+  {
+    id: serial("id").primaryKey(),
+    number: text("number"),
+    fromWarehouseId: integer("from_warehouse_id").notNull().references(() => warehousesTable.id),
+    toWarehouseId: integer("to_warehouse_id").notNull().references(() => warehousesTable.id),
+    status: text("status").notNull().default("sent"),
+    notes: text("notes"),
+    closeNote: text("close_note"),
+    hasDiff: boolean("has_diff").notNull().default(false),
+    createdBy: integer("created_by").references(() => systemUsersTable.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    closedBy: integer("closed_by").references(() => systemUsersTable.id, { onDelete: "set null" }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (t) => ({
+    statusIdx: index("warehouse_transfers_status_idx").on(t.status, t.createdAt),
+  }),
+);
+
+export const warehouseTransferLinesTable = pgTable(
+  "warehouse_transfer_lines",
+  {
+    id: serial("id").primaryKey(),
+    transferId: integer("transfer_id").notNull().references(() => warehouseTransfersTable.id, { onDelete: "cascade" }),
+    itemId: integer("item_id").notNull().references(() => inventoryItemsTable.id),
+    qtySent: numeric("qty_sent", { precision: 14, scale: 3 }).notNull(),
+    qtyReceived: numeric("qty_received", { precision: 14, scale: 3 }),
+    diffReason: text("diff_reason"),
+  },
+  (t) => ({
+    uniq: unique("warehouse_transfer_lines_item_unique").on(t.transferId, t.itemId),
+  }),
+);
+
 export type Warehouse = typeof warehousesTable.$inferSelect;
 export type StockBalance = typeof stockBalancesTable.$inferSelect;

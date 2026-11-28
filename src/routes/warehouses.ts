@@ -13,6 +13,7 @@ import { writeAuditEvent } from "../lib/governance";
 import { WAREHOUSE_MANAGE_ROLES, WAREHOUSE_VIEW_ROLES, codeFor, combineStock, inScope, kindsFor, nameProblem, normalizeName, type StockRow } from "../lib/warehouseAccess";
 import { isKind, type WarehouseKind } from "../lib/warehouseCore";
 import { warehouseScopeOf } from "../lib/warehouseScope";
+import { openTransfersCount } from "../lib/warehouseTransfers";
 
 const router = Router();
 
@@ -158,6 +159,7 @@ router.patch("/warehouses/:id", requireAuth, requireRole(...WAREHOUSE_MANAGE_ROL
     const updated = await db.transaction(async (tx) => {
       const [before] = await tx.select().from(warehousesTable).where(eq(warehousesTable.id, id)).for("update");
       if (!before) throw fail("المخزن غير موجود", 404);
+      if (data.active === false && before.active && (await openTransfersCount(tx, id)) > 0) throw fail("فيه تحويلات لسه مستنية الاستلام على المخزن ده. اقفلها الأول (استلام أو رفض أو إلغاء)", 409);
       const [after] = await tx.update(warehousesTable).set(set).where(eq(warehousesTable.id, id)).returning();
       await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "warehouses.updated", resourceType: "warehouse", resourceId: id, beforeData: { name: before.name, notes: before.notes, active: before.active }, afterData: { name: after!.name, notes: after!.notes, active: after!.active }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
       return after!;

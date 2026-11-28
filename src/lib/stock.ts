@@ -19,6 +19,8 @@ export interface StockMovementInput {
   notes?: string | null;
   /** المخزن. لو فاضي: الافتراضي لفئة الصنف (وفي الصرف: الافتراضي أولًا ثم باقي المخازن). */
   warehouseId?: number | null;
+  /** في الخروج: ماينفعش يطلّع المحجوز (للبيع). بيتحسب المتاح = الرصيد − المحجوز. التحويلات بتستخدمه. */
+  respectReserved?: boolean;
 }
 
 const fail = (message: string, status: number) => Object.assign(new Error(message), { status });
@@ -103,6 +105,7 @@ export async function applyStockMovement(
       await checkWarehouse(tx, data.warehouseId, item.category, item.name, false);
       rows = rows.filter((r) => r.warehouseId === data.warehouseId);
     }
+    if (data.respectReserved) rows = rows.map((r) => ({ ...r, qty: Math.max(0, r.qty - r.reserved) }));
     const plan = planOut(rows, amount);
     if (!plan.ok) {
       const have = totalsOf(rows).qty;
