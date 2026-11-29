@@ -202,7 +202,9 @@ const databasePortalSessionStore: PortalSessionStore = {
         expiresAt = nextExpiry;
       } catch (error) {
         // الجلسة اتحقق منها لسه من لحظة. فشل تحديث «آخر نشاط» (ضغط/قفل مؤقت) مايبقاش سبب إن العميل يتسجّل خروجه أو الطلب يفشل.
-        logger.warn("تعذر تحديث آخر نشاط لجلسة البوابة (تم تجاهله)", { error: error instanceof Error ? error.message : String(error) });
+        const rawCause = (error as { cause?: unknown } | null)?.cause;
+        const cause = rawCause instanceof Error ? rawCause.message : undefined;
+        logger.warn("تعذر تحديث آخر نشاط لجلسة البوابة (تم تجاهله)", { error: error instanceof Error ? error.message : String(error), cause });
       }
     }
 
