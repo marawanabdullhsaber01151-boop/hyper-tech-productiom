@@ -18,6 +18,7 @@ import { DEPARTMENTS, getNavForRole } from "./departments";
 import { purgeOldErrorEvents } from "./errorEvents";
 import { USER_ROLES, type UserRole } from "./roles";
 import {
+  agoText,
   buildReport,
   countWord,
   rolesWithoutPages,
@@ -606,9 +607,10 @@ const DEFS: CheckDef[] = [
       void purgeOldErrorEvents().catch(() => undefined);
       const n = await count(sql`SELECT count(*)::int AS n FROM app_error_events WHERE created_at > now() - interval '1 day'`);
       if (!n) return { status: "ok", message: "مفيش أخطاء غير متوقعة آخر ٢٤ ساعة." };
-      const top = await rows<{ path: string; method: string; n: number; ref: string; msg: string | null }>(sql`
+      const top = await rows<{ path: string; method: string; n: number; ref: string; msg: string | null; mins: number }>(sql`
         SELECT path, method, count(*)::int AS n, (array_agg(reference ORDER BY created_at DESC))[1] AS ref,
-               (array_agg(message ORDER BY created_at DESC))[1] AS msg
+               (array_agg(message ORDER BY created_at DESC))[1] AS msg,
+               GREATEST(0, round(extract(epoch FROM (now() - max(created_at))) / 60))::int AS mins
         FROM app_error_events WHERE created_at > now() - interval '1 day'
         GROUP BY path, method ORDER BY n DESC LIMIT 5`);
       return {
@@ -616,7 +618,7 @@ const DEFS: CheckDef[] = [
         message: `حصل ${countWord(n, { one: "خطأ واحد", two: "خطآن", few: "أخطاء", many: "خطأ" })} غير متوقع آخر ٢٤ ساعة. يعني في شاشة أو عملية فشلت مع مستخدم.`,
         action: "ابعت المرجع (ERR-…) للدعم الفني عشان يوصل للسبب بالظبط. لو الأخطاء في نفس المكان، هو ده المكان المعطّل.",
         count: n,
-        examples: top.map((t) => `${t.path} (${t.n} مرة) — ${(t.msg ?? "").replace(/\s+/g, " ").trim().slice(0, 110) || "من غير رسالة"} — مرجع ${t.ref}`),
+        examples: top.map((t) => `${t.path} (${t.n} مرة) — ${(t.msg ?? "").replace(/\s+/g, " ").trim().slice(0, 110) || "من غير رسالة"} — مرجع ${t.ref} — آخر مرة ${agoText(t.mins)}`),
       };
     },
   },

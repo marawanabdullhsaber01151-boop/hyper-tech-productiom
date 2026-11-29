@@ -9,6 +9,7 @@ const { sessionState, fakeDb } = vi.hoisted(() => {
     rememberMe: boolean;
     expiresAt: Date;
     lastActiveAt: Date;
+    createdAt: Date;
     revokedAt: Date | null;
   } = {
     id: 1,
@@ -18,6 +19,7 @@ const { sessionState, fakeDb } = vi.hoisted(() => {
     rememberMe: false,
     expiresAt: new Date(0),
     lastActiveAt: new Date(0),
+    createdAt: new Date(0),
     revokedAt: null,
   };
 
@@ -30,7 +32,7 @@ const { sessionState, fakeDb } = vi.hoisted(() => {
             revokedAt: null,
           });
           state.phone = "01000000000";
-          return [{ sessionToken: state.sessionToken }];
+          return [{ id: 1 }];
         },
       }),
     }),
@@ -101,6 +103,8 @@ const {
   revokePortalSession,
   revokeAllPortalSessions,
   getAuthenticatedPortalCustomerId,
+  hashSessionToken,
+  absoluteExpiry,
 } = await import("./portal-auth");
 
 function responseDouble() {
@@ -122,6 +126,7 @@ describe("portal reference-token sessions", () => {
       rememberMe: false,
       expiresAt: new Date(0),
       lastActiveAt: new Date(0),
+      createdAt: new Date(0),
       revokedAt: null,
     });
   });
@@ -133,7 +138,10 @@ describe("portal reference-token sessions", () => {
       userAgent: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120",
     });
 
-    expect(token).toBe(sessionState.sessionToken);
+    // القاعدة بتخزّن الهاش بس، والتوكن الخام عند العميل بس
+    expect(sessionState.sessionToken).toBe(hashSessionToken(token));
+    expect(sessionState.sessionToken).not.toContain(token);
+    expect(sessionState.sessionToken.startsWith("h1:")).toBe(true);
     expect(token).toHaveLength(43);
     expect(token).not.toContain(".");
     expect(sessionState.portalCustomerId).toBe(42);
@@ -250,5 +258,33 @@ describe("portal reference-token sessions", () => {
     expect(() =>
       getAuthenticatedPortalCustomerId({ portalCustomer: undefined }),
     ).toThrowError();
+  });
+
+  it("السقف المطلق: جلسة عدّى عليها 7 أيام من إنشائها بتنتهي حتى لو نشطة، والتمديد مايعدّيش السقف", async () => {
+    const token = await createPortalSession(7);
+    const req = { headers: { authorization: `Bearer ${token}` } } as any;
+    const next = vi.fn();
+    vi.advanceTimersByTime(6 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000);
+    sessionState.expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    await requirePortalAuth(req, responseDouble(), next);
+    expect(next).toHaveBeenCalledOnce();
+    expect(sessionState.expiresAt.getTime()).toBeLessThanOrEqual(absoluteExpiry(sessionState.createdAt, false).getTime());
+    vi.advanceTimersByTime(2 * 60 * 60 * 1000);
+    sessionState.expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    const res = responseDouble();
+    const next2 = vi.fn();
+    await requirePortalAuth({ headers: { authorization: `Bearer ${token}` } } as any, res, next2);
+    expect(next2).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+
+  it("الهاش ثابت ومختلف عن الخام، وتوكن طويل جدًا مرفوض من غير ما يلمس القاعدة", async () => {
+    expect(hashSessionToken("abc")).toBe(hashSessionToken("abc"));
+    expect(hashSessionToken("abc")).not.toBe(hashSessionToken("abd"));
+    expect(hashSessionToken("abc")).toMatch(/^h1:[0-9a-f]{64}$/);
+    const res = responseDouble();
+    const next = vi.fn();
+    await requirePortalAuth({ headers: { authorization: `Bearer ${"x".repeat(500)}` } } as any, res, next);
+    expect(next).not.toHaveBeenCalled();
   });
 });

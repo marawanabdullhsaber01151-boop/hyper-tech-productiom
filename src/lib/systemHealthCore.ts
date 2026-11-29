@@ -163,3 +163,11 @@ export function usersWithUnknownRole(users: readonly { username: string; role: s
   const set = new Set(known);
   return users.filter((u) => !set.has(u.role));
 }
+
+/** «من كام» بالعربي البسيط، عشان الأدمن يفرّق بين خطأ قديم اتصلّح وخطأ لسه بيحصل. */
+export function agoText(mins: number): string {
+  if (mins < 1) return "دلوقتي";
+  if (mins < 60) return `من ${mins} دقيقة`;
+  const h = Math.floor(mins / 60);
+  return `من ${h} ساعة`;
+}

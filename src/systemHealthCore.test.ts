@@ -8,6 +8,7 @@ import { normalizePath } from "./lib/errorPath";
 import { USER_ROLES } from "./lib/roles";
 import {
   GROUP_TITLES,
+  agoText,
   buildReport,
   countWord,
   headline,
@@ -172,5 +173,15 @@ describe("حراسة الـSQL: الجداول والأعمدة في الفحو�
     const banned = /\b(SQL|query|null|undefined|exception|stack|schema|migration|500|HTTP|API)\b/i;
     // «migrate» و«Neon» و«Vercel» و«ERR-» أسماء أدوات/مراجع مسموحة لأن الإدارة بتحتاجها حرفيًا
     expect(messages.filter((m) => banned.test(m))).toEqual([]);
+  });
+});
+
+describe("agoText", () => {
+  it("بيوضّح آخر حدوث بالعربي البسيط", () => {
+    expect(agoText(0)).toBe("دلوقتي");
+    expect(agoText(5)).toBe("من 5 دقيقة");
+    expect(agoText(59)).toBe("من 59 دقيقة");
+    expect(agoText(60)).toBe("من 1 ساعة");
+    expect(agoText(185)).toBe("من 3 ساعة");
   });
 });

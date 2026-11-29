@@ -7,8 +7,8 @@
  * a session immediately and apply sliding expiry safely.
  */
 import { Request, Response, NextFunction } from "express";
-import { and, eq, gt, isNull, ne } from "drizzle-orm";
-import { randomBytes } from "node:crypto";
+import { and, eq, gt, inArray, isNull, ne } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
 import { db } from "../db";
 import {
   portalCustomersTable,
@@ -92,6 +92,27 @@ function sessionLifetimeMs(rememberMe: boolean): number {
 }
 
 /**
+ * سقف مطلق لعمر الجلسة من وقت إنشائها (OWASP Session Management Cheat Sheet: idle + absolute timeout).
+ * قبل كده التمديد المنزلق كان ممكن يخلّي توكن مسروق صالح للأبد طول ما حد بيستخدمه.
+ */
+export const PORTAL_ABSOLUTE_MAX_MS = { remember: 90 * ONE_DAY_MS, normal: 7 * ONE_DAY_MS } as const;
+
+export function absoluteExpiry(createdAt: Date, rememberMe: boolean): Date {
+  return new Date(createdAt.getTime() + (rememberMe ? PORTAL_ABSOLUTE_MAX_MS.remember : PORTAL_ABSOLUTE_MAX_MS.normal));
+}
+
+/**
+ * التوكن الخام عند العميل بس. في القاعدة بنخزّن SHA-256 له (OWASP ASVS V3.3 / Session Management:
+ * لو القاعدة اتسرّبت أو اتقرت من نسخة احتياطية، الهاش لوحده مايتحوّلش لجلسة شغالة).
+ * التوكن 256 بت عشوائي، فهاش سريع كفاية (مش محتاج bcrypt). البادئة h1: بتفرّق عن الجلسات القديمة المخزّنة خام.
+ */
+export function hashSessionToken(raw: string): string {
+  return `h1:${createHash("sha256").update(raw, "utf8").digest("hex")}`;
+}
+
+const MAX_TOKEN_LENGTH = 200;
+
+/**
  * Keeps the label deliberately coarse. User-Agent strings are untrusted and
  * should not be copied wholesale into an admin-facing sessions screen.
  */
@@ -121,7 +142,7 @@ export function getPortalDeviceLabel(userAgent?: string | null): string | null {
 const databasePortalSessionStore: PortalSessionStore = {
   async createSession(portalCustomerId, options, now) {
     const rememberMe = options.rememberMe === true;
-    const sessionToken = randomBytes(32).toString("base64url");
+    const rawToken = randomBytes(32).toString("base64url");
     const expiresAt = new Date(now.getTime() + sessionLifetimeMs(rememberMe));
 
     const [created] = await db
@@ -131,7 +152,7 @@ const databasePortalSessionStore: PortalSessionStore = {
         companyId: portalCustomerId,
         userId: options.userId ?? null,
         memberId: options.memberId ?? null,
-        sessionToken,
+        sessionToken: hashSessionToken(rawToken),
         rememberMe,
         deviceLabel: getPortalDeviceLabel(options.userAgent),
         ipAddress: options.ip ?? null,
@@ -139,15 +160,17 @@ const databasePortalSessionStore: PortalSessionStore = {
         expiresAt,
         createdAt: now,
       })
-      .returning({ sessionToken: portalSessionsTable.sessionToken });
+      .returning({ id: portalSessionsTable.id });
 
     if (!created) {
       throw new Error("تعذر إنشاء جلسة بوابة العملاء");
     }
-    return created.sessionToken;
+    return rawToken;
   },
 
   async findAndTouch(sessionToken, now) {
+    if (!sessionToken || sessionToken.length > MAX_TOKEN_LENGTH) return null;
+    const hashed = hashSessionToken(sessionToken);
     const [match] = await db
       .select({
         session: portalSessionsTable,
@@ -163,7 +186,8 @@ const databasePortalSessionStore: PortalSessionStore = {
       )
       .where(
         and(
-          eq(portalSessionsTable.sessionToken, sessionToken),
+          // الخام موجود للجلسات القديمة بس (قبل التشفير)؛ بتتحوّل لهاش عند أول استخدام.
+          inArray(portalSessionsTable.sessionToken, [hashed, sessionToken]),
           eq(portalCustomersTable.isActive, true),
           isNull(portalSessionsTable.revokedAt),
           gt(portalSessionsTable.expiresAt, now),
@@ -172,6 +196,9 @@ const databasePortalSessionStore: PortalSessionStore = {
       .limit(1);
 
     if (!match) return null;
+    // السقف المطلق: الجلسة اللي عدّى عليها أكتر من الحد من وقت إنشائها بتنتهي حتى لو لسه بتتستخدم.
+    const hardLimit = absoluteExpiry(match.session.createdAt, match.session.rememberMe);
+    if (now >= hardLimit) return null;
 
     const identity = await resolveSessionIdentity(
       { id: match.session.id, userId: match.session.userId, memberId: match.session.memberId },
@@ -183,12 +210,14 @@ const databasePortalSessionStore: PortalSessionStore = {
     // تهدئة «آخر نشاط»: قبل كده كل طلب (والإشعارات بتتسحب كل كام ثانية) كان بيعمل UPDATE على نفس صف الجلسة،
     // فتزاحم الكتابة على الصف الواحد كان بيفشّل طلب قراءة سليم (ERR على unread-count). زي الموظفين: مرة في الدقيقة.
     let expiresAt = match.session.expiresAt;
-    if (shouldTouchSession(match.session.lastActiveAt, now)) {
-      const nextExpiry = new Date(now.getTime() + sessionLifetimeMs(match.session.rememberMe));
+    const legacyRaw = match.session.sessionToken === sessionToken;
+    if (legacyRaw || shouldTouchSession(match.session.lastActiveAt, now)) {
+      const slid = now.getTime() + sessionLifetimeMs(match.session.rememberMe);
+      const nextExpiry = new Date(Math.min(slid, hardLimit.getTime()));
       try {
         const [touched] = await db
           .update(portalSessionsTable)
-          .set({ lastActiveAt: now, expiresAt: nextExpiry })
+          .set(legacyRaw ? { lastActiveAt: now, expiresAt: nextExpiry, sessionToken: hashed } : { lastActiveAt: now, expiresAt: nextExpiry })
           .where(
             and(
               eq(portalSessionsTable.id, match.session.id),
@@ -225,7 +254,7 @@ const databasePortalSessionStore: PortalSessionStore = {
       .set({ revokedAt: new Date() })
       .where(
         and(
-          eq(portalSessionsTable.sessionToken, sessionToken),
+          inArray(portalSessionsTable.sessionToken, [hashSessionToken(sessionToken), sessionToken]),
           isNull(portalSessionsTable.revokedAt),
         ),
       )
