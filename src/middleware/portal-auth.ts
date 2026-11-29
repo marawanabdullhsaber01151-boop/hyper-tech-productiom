@@ -19,6 +19,8 @@ import {
 } from "../db/schema";
 import { loadMemberAccess } from "../lib/portalAccess";
 import { resolveSessionIdentity } from "../lib/portalSessionIdentity";
+import { shouldTouchSession } from "../lib/sessionTouch";
+import { logger } from "../lib/logger";
 
 export interface PortalAuthPayload {
   /** Equals companyId (the company id is the legacy portal_customers.id). */
@@ -178,27 +180,31 @@ const databasePortalSessionStore: PortalSessionStore = {
     if (!identity) return null;
     const { userId, memberId } = identity;
 
-    const expiresAt = new Date(
-      now.getTime() + sessionLifetimeMs(match.session.rememberMe),
-    );
-    const [touched] = await db
-      .update(portalSessionsTable)
-      .set({
-        lastActiveAt: now,
-        expiresAt,
-      })
-      .where(
-        and(
-          eq(portalSessionsTable.id, match.session.id),
-          isNull(portalSessionsTable.revokedAt),
-          gt(portalSessionsTable.expiresAt, now),
-        ),
-      )
-      .returning({ id: portalSessionsTable.id });
-
-    // The conditional update closes the small race where a session is
-    // revoked or expires between the read and the sliding-expiry update.
-    if (!touched) return null;
+    // تهدئة «آخر نشاط»: قبل كده كل طلب (والإشعارات بتتسحب كل كام ثانية) كان بيعمل UPDATE على نفس صف الجلسة،
+    // فتزاحم الكتابة على الصف الواحد كان بيفشّل طلب قراءة سليم (ERR على unread-count). زي الموظفين: مرة في الدقيقة.
+    let expiresAt = match.session.expiresAt;
+    if (shouldTouchSession(match.session.lastActiveAt, now)) {
+      const nextExpiry = new Date(now.getTime() + sessionLifetimeMs(match.session.rememberMe));
+      try {
+        const [touched] = await db
+          .update(portalSessionsTable)
+          .set({ lastActiveAt: now, expiresAt: nextExpiry })
+          .where(
+            and(
+              eq(portalSessionsTable.id, match.session.id),
+              isNull(portalSessionsTable.revokedAt),
+              gt(portalSessionsTable.expiresAt, now),
+            ),
+          )
+          .returning({ id: portalSessionsTable.id });
+        // التحديث الشرطي بيقفل سباق صغير: الجلسة اتلغت أو انتهت بين القراءة والتحديث.
+        if (!touched) return null;
+        expiresAt = nextExpiry;
+      } catch (error) {
+        // الجلسة اتحقق منها لسه من لحظة. فشل تحديث «آخر نشاط» (ضغط/قفل مؤقت) مايبقاش سبب إن العميل يتسجّل خروجه أو الطلب يفشل.
+        logger.warn("تعذر تحديث آخر نشاط لجلسة البوابة (تم تجاهله)", { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
 
     return {
       id: match.session.id,

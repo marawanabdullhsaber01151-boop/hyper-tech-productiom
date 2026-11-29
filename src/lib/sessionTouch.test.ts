@@ -22,3 +22,22 @@ describe("shouldTouchSession", () => {
     expect(shouldTouchSession(new Date(now.getTime() + 10_000), now)).toBe(true);
   });
 });
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+describe("جلسة البوابة: تهدئة آخر نشاط (جذر ERR على unread-count)", () => {
+  const src = readFileSync(resolve(process.cwd(), "src/middleware/portal-auth.ts"), "utf8");
+  const fn = src.slice(src.indexOf("async findAndTouch"), src.indexOf("async revokeSession"));
+  it("التحديث مشروط بـshouldTouchSession (مش مع كل طلب)", () => {
+    expect(fn).toContain("shouldTouchSession(match.session.lastActiveAt, now)");
+    expect(fn.indexOf("shouldTouchSession")).toBeLessThan(fn.indexOf(".update(portalSessionsTable)"));
+  });
+  it("فشل تحديث آخر نشاط مايفشّلش الطلب (try/catch + تسجيل)", () => {
+    expect(fn).toMatch(/try \{[\s\S]*\.update\(portalSessionsTable\)[\s\S]*\} catch \(error\)/);
+    expect(fn).toContain("logger.warn(");
+  });
+  it("لسه بيقفل سباق الإلغاء: لو التحديث الشرطي ماطلعش صف = null", () => {
+    expect(fn).toContain("if (!touched) return null;");
+    expect(fn).toContain("isNull(portalSessionsTable.revokedAt)");
+  });
+});
