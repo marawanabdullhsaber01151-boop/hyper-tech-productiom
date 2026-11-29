@@ -31,6 +31,7 @@ const loadReceiving = () => import("../staff/Receiving").then((m) => m.Receiving
 const loadPlanning = () => import("../staff/Planning").then((m) => m.Planning as ComponentType<{ key?: string }>);
 const loadEngineering = () => import("../staff/Engineering").then((m) => m.Engineering as ComponentType<{ key?: string }>);
 const loadWarehouseTransfers = () => import("../staff/WarehouseTransfers").then((m) => m.WarehouseTransfers as ComponentType<{ key?: string }>);
+const loadStockCounts = () => import("../staff/StockCounts").then((m) => m.StockCounts as ComponentType<{ key?: string }>);
 const loadWarehouses = () => import("../staff/Warehouses").then((m) => m.Warehouses as ComponentType<{ key?: string }>);
 const loadStock = () => import("../staff/Stock").then((m) => m.Stock as ComponentType<{ key?: string }>);
 const loadTasks = () => import("../staff/Tasks").then((m) => m.Tasks as ComponentType<{ key?: string }>);
@@ -58,6 +59,7 @@ export const staffRoutes: RouteDef[] = [
   { path: "/staff/planning", render: () => <RoleGuard roles={PLANNING_PAGE_ROLES}><LazyPage load={loadPlanning} props={{}} /></RoleGuard> },
   { path: "/staff/engineering", render: () => <RoleGuard roles={ENGINEERING_PAGE_ROLES}><LazyPage key={location.search} load={loadEngineering} props={{}} /></RoleGuard> },
   { path: "/staff/warehouse-transfers", render: () => <RoleGuard roles={WAREHOUSE_PAGE_ROLES}><LazyPage load={loadWarehouseTransfers} props={{}} /></RoleGuard> },
+  { path: "/staff/stock-counts", render: () => <RoleGuard roles={WAREHOUSE_PAGE_ROLES}><LazyPage load={loadStockCounts} props={{}} /></RoleGuard> },
   { path: "/staff/warehouses", render: () => <RoleGuard roles={WAREHOUSE_PAGE_ROLES}><LazyPage key={location.search} load={loadWarehouses} props={{}} /></RoleGuard> },
   { path: "/staff/stock", render: () => <RoleGuard roles={STOCK_ROLES}><LazyPage key={location.search} load={loadStock} props={{}} /></RoleGuard> },
   { path: "/staff/guide", render: () => <LazyPage load={loadGuide} props={{}} /> },

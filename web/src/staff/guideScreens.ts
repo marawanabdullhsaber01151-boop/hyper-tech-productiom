@@ -47,6 +47,9 @@ export const SCREENS: readonly ScreenDef[] = [
     { id: "new", src: "wh:new" }, { id: "rename", src: "wh:rename" }, { id: "keepers", src: "wh:keepers.edit" },
     { id: "stop", src: "wh:stop" }, { id: "export", src: "wh:export" },
   ] },
+  { id: "stockCounts", side: "staff", pages: ["wh-counts-all"], buttons: [
+    { id: "new", src: "sc:new" }, { id: "save", src: "sc:d.save" }, { id: "submit", src: "sc:d.submit" }, { id: "approve", src: "sc:d.approve" }, { id: "reject", src: "sc:d.reject" }, { id: "cancel", src: "sc:d.cancel" },
+  ] },
   { id: "whTransfers", side: "staff", pages: ["wh-transfers-all"], buttons: [
     { id: "new", src: "wt:new" }, { id: "receive", src: "wt:d.receive" }, { id: "reject", src: "wt:d.reject" }, { id: "cancel", src: "wt:d.cancel" },
   ] },

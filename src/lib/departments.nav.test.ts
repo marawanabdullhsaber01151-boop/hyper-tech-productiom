@@ -49,7 +49,7 @@ describe("/nav لكل دور من الـ18 (قبول المرحلة ١)", () => 
       // وقسم «إدارة المخازن» (م-ب) بيظهر لهم بنوع الخامات بس (هم أصحابه).
       const all = getNavForRole(role).filter((d) => d.id !== "approvals");
       const wh = all.find((d) => d.id === "warehouse-mgmt");
-      expect(wh?.subFunctions.map((s) => s.id)).toEqual(["wh-raw", "wh-transfers"]);
+      expect(wh?.subFunctions.map((s) => s.id)).toEqual(["wh-raw", "wh-transfers", "wh-counts"]);
       const depts = all.filter((d) => d.id !== "warehouse-mgmt");
       expect(depts.map((d) => d.id)).toEqual(["purchasing"]);
       expect(pageIds(role).filter((id) => id !== "approvals" && !id.startsWith("wh-"))).toEqual(role === "purchasing_manager" ? ["purchases", "reports", "stock-view"] : ["purchases", "stock-view"]);

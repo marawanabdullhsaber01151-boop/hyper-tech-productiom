@@ -145,6 +145,29 @@ try {
     check("مسح التحويل بيمسح سطوره", r.length === 0);
   }
 
+  // ───── هجرة 0113: الجرد والتسويات ─────
+  const { rows: sct } = await c.query(`SELECT to_regclass('stock_counts') AS t, to_regclass('stock_count_lines') AS l`);
+  check("جداول الجرد موجودة (هجرة 0113)", !!sct[0].t && !!sct[0].l, "شغّل npm run db:migrate");
+  if (sct[0].t && sct[0].l) {
+    const cw = (await c.query(`INSERT INTO warehouses (code, name, kind) VALUES ('__CHK_C__', '__chk_c__', 'raw') RETURNING id`)).rows[0].id;
+    const ci = (await c.query(`INSERT INTO inventory_items (name, category, qty) VALUES ('__chk_c_item__', 'raw_material', 0) RETURNING id`)).rows[0].id;
+    await expectFail(c, "حالة جرد غلط مرفوضة", `INSERT INTO stock_counts (number, warehouse_id, status) VALUES ('__CHK1__', $1, 'lost')`, [cw], "stock_counts_status_chk");
+    await expectFail(c, "فئة ABC غلط مرفوضة", `INSERT INTO stock_counts (number, warehouse_id, abc_class) VALUES ('__CHK2__', $1, 'Z')`, [cw], "stock_counts_abc_chk");
+    const sid = (await c.query(`INSERT INTO stock_counts (number, warehouse_id) VALUES ('__CHK3__', $1) RETURNING id`, [cw])).rows[0].id;
+    await expectFail(c, "جردين مفتوحين على نفس المخزن مرفوض", `INSERT INTO stock_counts (number, warehouse_id) VALUES ('__CHK4__', $1)`, [cw], "stock_counts_one_open_per_wh");
+    await expectFail(c, "كمية معدودة بالسالب مرفوضة", `INSERT INTO stock_count_lines (count_id, item_id, system_qty, counted_qty) VALUES ($1, $2, 1, -1)`, [sid, ci], "stock_count_lines_counted_chk");
+    await c.query(`INSERT INTO stock_count_lines (count_id, item_id, system_qty) VALUES ($1, $2, 3)`, [sid, ci]);
+    await expectFail(c, "نفس الصنف مرتين في جرد واحد مرفوض", `INSERT INTO stock_count_lines (count_id, item_id, system_qty) VALUES ($1, $2, 3)`, [sid, ci], "stock_count_lines_item_unique");
+    await expectFail(c, "الجرد المفتوح ماينفعش يتعتمد من غير تسليم", `UPDATE stock_counts SET status = 'approved' WHERE id = $1`, [sid], "SC_FLOW");
+    await c.query(`UPDATE stock_counts SET status = 'cancelled' WHERE id = $1`, [sid]);
+    await expectFail(c, "الجرد المقفول ماينفعش يتفتح تاني", `UPDATE stock_counts SET status = 'open' WHERE id = $1`, [sid], "SC_CLOSED");
+    const sid2 = (await c.query(`INSERT INTO stock_counts (number, warehouse_id) VALUES ('__CHK5__', $1) RETURNING id`, [cw])).rows[0].id;
+    check("بعد قفل الجرد يتفتح جرد جديد على نفس المخزن", !!sid2);
+    await c.query(`DELETE FROM stock_counts WHERE id IN ($1, $2)`, [sid, sid2]);
+    r = (await c.query(`SELECT 1 FROM stock_count_lines WHERE count_id = $1`, [sid])).rows;
+    check("مسح الجرد بيمسح سطوره", r.length === 0);
+  }
+
   // السلامة الشاملة على بيانات الإنتاج الحقيقية (قراءة بس)
   const { rows: bad } = await c.query(`
     SELECT i.id FROM inventory_items i

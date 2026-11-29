@@ -105,11 +105,11 @@ describe("القوايم والصحة والتنظيف", () => {
     for (const role of ["chairman", "warehouse_manager", "storekeeper", "buyer", "sales_manager"] as const) {
       const d = getNavForRole(role).find((x) => x.id === "warehouse-mgmt");
       const ids = d?.subFunctions.map((s) => s.id) ?? [];
-      expect(ids[ids.length - 1], role).toBe("wh-transfers");
+      expect(ids.slice(-2), role).toEqual(["wh-transfers", "wh-counts"]);
       expect(d!.subFunctions.find((s) => s.id === "wh-transfers")!.pages[0]!.href).toBe("/v2/staff/warehouse-transfers");
     }
     expect(getNavForRole("hr").find((x) => x.id === "warehouse-mgmt")).toBeUndefined();
-    expect(read("src/routes/nav.ts")).toContain('if (sf.id === "wh-transfers") return sf;');
+    expect(read("src/routes/nav.ts")).toContain('if (sf.id === "wh-transfers" || sf.id === "wh-counts") return sf;');
   });
   it("فحص صحة النظام للتحويلات المتأخرة موجود في مجموعة المخزون", () => {
     const h = read("src/lib/systemHealth.ts");

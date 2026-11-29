@@ -9,6 +9,7 @@ import { loadSettingValues } from "./settingsStore";
 import { backupHealth, type LastRun } from "./backupCore";
 import { outboxHealth } from "./outboxCore";
 import { TRANSFER_STUCK_HOURS } from "./transferCore";
+import { COUNT_STALE_DAYS } from "./stockCountCore";
 import { drainOutbox } from "./outbox";
 import { configHint, suggestAction, summarizeDead, summarizeFailures, type DeadRow, type FailureRow } from "./deliveryDiagnosis";
 import { getChannelAdapter } from "./channels/registry";
@@ -568,6 +569,28 @@ const DEFS: CheckDef[] = [
         count: r.length,
         examples: r.map((x) => `${x.number ?? "—"}: ${x.from_name} ← ${x.to_name} (من ${x.hours} ساعة)`),
         href: "/v2/staff/warehouse-transfers",
+      };
+    },
+  },
+
+  {
+    id: "stock_counts_stale",
+    group: "stock",
+    title: "جرد مفتوح أو مستني اعتماد من فترة",
+    run: async () => {
+      const r = await rows<{ number: string | null; status: string; wh: string; days: number }>(sql`
+        SELECT c.number, c.status, w.name AS wh, floor(extract(epoch FROM (now() - COALESCE(c.submitted_at, c.created_at))) / 86400)::int AS days
+        FROM stock_counts c JOIN warehouses w ON w.id = c.warehouse_id
+        WHERE c.status IN ('open', 'submitted') AND COALESCE(c.submitted_at, c.created_at) < now() - make_interval(days => ${COUNT_STALE_DAYS})
+        ORDER BY COALESCE(c.submitted_at, c.created_at) LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "مفيش جرد متأخر." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "جرد", two: "جردين", few: "جرد", many: "جرد" })} مفتوح أو مستني اعتماد من أكتر من ${COUNT_STALE_DAYS} أيام. وأي جرد مفتوح بيمنع بدء جرد جديد على نفس المخزن.`,
+        action: "كمّل العدّ وسلّمه، أو اعتمد/ارفض الجرد المستني، أو الغيه لو مش مطلوب.",
+        count: r.length,
+        examples: r.map((x) => `${x.number ?? "—"}: ${x.wh} (${x.status === "open" ? "جاري العدّ" : "مستني الاعتماد"} من ${x.days} يوم)`),
+        href: "/v2/staff/stock-counts",
       };
     },
   },

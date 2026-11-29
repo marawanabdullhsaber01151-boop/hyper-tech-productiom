@@ -89,5 +89,47 @@ export const warehouseTransferLinesTable = pgTable(
   }),
 );
 
+// الجرد الدوري والتسويات (هجرة 0113): open → submitted → approved | rejected، وopen|submitted → cancelled.
+export const stockCountsTable = pgTable(
+  "stock_counts",
+  {
+    id: serial("id").primaryKey(),
+    number: text("number"),
+    warehouseId: integer("warehouse_id").notNull().references(() => warehousesTable.id),
+    abcClass: text("abc_class"),
+    status: text("status").notNull().default("open"),
+    notes: text("notes"),
+    totalDiffValue: numeric("total_diff_value", { precision: 14, scale: 2 }),
+    approvalLevel: text("approval_level"),
+    decisionNote: text("decision_note"),
+    createdBy: integer("created_by").references(() => systemUsersTable.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    submittedBy: integer("submitted_by").references(() => systemUsersTable.id, { onDelete: "set null" }),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    decidedBy: integer("decided_by").references(() => systemUsersTable.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => ({
+    statusIdx: index("stock_counts_status_idx").on(t.status, t.createdAt),
+  }),
+);
+
+export const stockCountLinesTable = pgTable(
+  "stock_count_lines",
+  {
+    id: serial("id").primaryKey(),
+    countId: integer("count_id").notNull().references(() => stockCountsTable.id, { onDelete: "cascade" }),
+    itemId: integer("item_id").notNull().references(() => inventoryItemsTable.id),
+    abcClass: text("abc_class"),
+    systemQty: numeric("system_qty", { precision: 14, scale: 3 }).notNull(),
+    countedQty: numeric("counted_qty", { precision: 14, scale: 3 }),
+    unitCost: numeric("unit_cost", { precision: 14, scale: 4 }),
+    diffReason: text("diff_reason"),
+  },
+  (t) => ({
+    uniq: unique("stock_count_lines_item_unique").on(t.countId, t.itemId),
+  }),
+);
+
 export type Warehouse = typeof warehousesTable.$inferSelect;
 export type StockBalance = typeof stockBalancesTable.$inferSelect;

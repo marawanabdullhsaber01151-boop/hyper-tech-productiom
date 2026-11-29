@@ -246,6 +246,7 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
       { id: "wh-wip", label: "مخازن تحت التشغيل", collapsible: true, roles: KIND_VIEW_ROLES.wip as readonly UserRole[], pages: [{ id: "wh-wip-all", label: "كل مخازن تحت التشغيل", href: "/v2/staff/warehouses?kind=wip&wh=all", roles: KIND_VIEW_ROLES.wip as readonly UserRole[] }] },
       { id: "wh-finished", label: "مخازن المنتج التام", collapsible: true, roles: KIND_VIEW_ROLES.finished as readonly UserRole[], pages: [{ id: "wh-finished-all", label: "كل مخازن المنتج التام", href: "/v2/staff/warehouses?kind=finished&wh=all", roles: KIND_VIEW_ROLES.finished as readonly UserRole[] }] },
       { id: "wh-transfers", label: "التحويلات بين المخازن", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[], pages: [{ id: "wh-transfers-all", label: "تحويلات بين المخازن", href: "/v2/staff/warehouse-transfers", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[] }] },
+      { id: "wh-counts", label: "الجرد والتسويات", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[], pages: [{ id: "wh-counts-all", label: "الجرد والتسويات", href: "/v2/staff/stock-counts", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[] }] },
     ],
   },
   {

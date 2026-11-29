@@ -106,7 +106,7 @@ describe("السايدبار", () => {
     expect(nav).toContain("active");
   });
   it("كل دور بيشوف نوعه بس", () => {
-    const kinds = (role: string) => (getNavForRole(role as never).find((d) => d.id === "warehouse-mgmt")?.subFunctions.map((s) => s.id).filter((id) => id !== "wh-transfers") ?? []);
+    const kinds = (role: string) => (getNavForRole(role as never).find((d) => d.id === "warehouse-mgmt")?.subFunctions.map((s) => s.id).filter((id) => id !== "wh-transfers" && id !== "wh-counts") ?? []);
     expect(kinds("chairman")).toEqual(["wh-raw", "wh-wip", "wh-finished"]);
     expect(kinds("buyer")).toEqual(["wh-raw"]);
     expect(kinds("production_manager")).toEqual(["wh-raw", "wh-wip"]);
@@ -117,7 +117,7 @@ describe("السايدبار", () => {
   });
   it("القوايم مطوية والصفحات بتفتح نفس الصفحة بنوعها", () => {
     const d = getNavForRole("chairman").find((x) => x.id === "warehouse-mgmt")!;
-    for (const s of d.subFunctions.filter((x) => x.id !== "wh-transfers")) {
+    for (const s of d.subFunctions.filter((x) => x.id !== "wh-transfers" && x.id !== "wh-counts")) {
       expect(s.collapsible).toBe(true);
       expect(s.pages[0]!.href).toMatch(/^\/v2\/staff\/warehouses\?kind=(raw|wip|finished)&wh=all$/);
     }
