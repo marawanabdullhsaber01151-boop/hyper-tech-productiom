@@ -15,7 +15,7 @@ const BUCKETS = ["b0", "b30", "b60", "b90"] as const;
 
 interface AgingRow { contactId: number; contactName: string; invoices: number; oldestDays: number; total: string; advance: string; buckets: Record<(typeof BUCKETS)[number], string> }
 interface AgingRes { asOf: string; rows: AgingRow[]; totals: Record<(typeof BUCKETS)[number], string> & { total: string; advance: string } }
-interface StatementLine { kind: "invoice" | "payment"; id: number; date: string; number: string; note: string | null; debit: string; credit: string; balance: string }
+interface StatementLine { kind: "invoice" | "credit_note" | "payment"; id: number; date: string; number: string; note: string | null; debit: string; credit: string; balance: string }
 interface StatementRes { contact: { id: number; name: string; phone: string | null }; from: string | null; to: string | null; generatedOn: string; opening: string; closing: string; debit: string; credit: string; lines: StatementLine[] }
 
 /** أرصدة العملاء وأعمار الديون (0-30 / 31-60 / 61-90 / +90 يوم من تاريخ الفاتورة)، ومنها كشف حساب كل عميل للطباعة أو PDF. */

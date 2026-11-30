@@ -188,6 +188,33 @@ try {
   const { rows: kinds } = await c.query(`SELECT count(*)::int AS n FROM stock_balances sb JOIN warehouses w ON w.id = sb.warehouse_id WHERE w.kind NOT IN ('raw','wip','finished')`);
   check("كل رصيد في مخزن بنوع من الأنواع الثلاثة", kinds[0].n === 0);
 
+  // ───── هجرة 0115: مرتجعات العملاء وإشعار الدائن ─────
+  const { rows: srt } = await c.query(`SELECT to_regclass('sales_returns') AS a, to_regclass('sales_return_lines') AS b, to_regclass('sales_credit_notes') AS c`);
+  check("جداول المرتجعات وإشعار الدائن موجودة (هجرة 0115)", !!srt[0].a && !!srt[0].b && !!srt[0].c, "شغّل npm run db:migrate");
+  const { rows: seqs } = await c.query(`SELECT sequence_key FROM phase0_number_sequences WHERE sequence_key IN ('sales_return','credit_note')`);
+  check("ترقيم RET وCN موجود", seqs.length === 2);
+  if (srt[0].a && srt[0].b && srt[0].c) {
+    const ord = (await c.query(`SELECT o.id AS oid, i.id AS iid, oi.id AS oiid FROM sales_orders o JOIN sales_invoices i ON i.order_id = o.id JOIN sales_order_items oi ON oi.order_id = o.id WHERE oi.inventory_item_id IS NOT NULL LIMIT 1`)).rows[0];
+    if (!ord) {
+      check("اختبار سلوك المرتجعات (محتاج فاتورة بصنف مخزن؛ مفيش دلوقتي)", true);
+    } else {
+      const rid = (await c.query(`INSERT INTO sales_returns (number, order_id, invoice_id, reason) VALUES ('__CHK_R__', $1, $2, 'فحص') RETURNING id`, [ord.oid, ord.iid])).rows[0].id;
+      await expectFail(c, "حالة مرتجع غلط مرفوضة", `INSERT INTO sales_returns (number, order_id, invoice_id, reason, status) VALUES ('__CHK_R2__', $1, $2, 'فحص', 'lost')`, [ord.oid, ord.iid], "sales_returns_status_check");
+      await expectFail(c, "سبب أقصر من 3 حروف مرفوض", `INSERT INTO sales_returns (number, order_id, invoice_id, reason) VALUES ('__CHK_R3__', $1, $2, 'x')`, [ord.oid, ord.iid], "sales_returns_reason_check");
+      await expectFail(c, "قفز من requested لـapproved مرفوض", `UPDATE sales_returns SET status = 'approved' WHERE id = $1`, [rid], "SR_FLOW");
+      const it = (await c.query(`SELECT inventory_item_id AS iid FROM sales_order_items WHERE id = $1`, [ord.oiid])).rows[0].iid;
+      await c.query(`INSERT INTO sales_return_lines (return_id, order_item_id, item_id, description, qty_requested, unit_price) VALUES ($1, $2, $3, 'x', 1, 1)`, [rid, ord.oiid, it]);
+      await expectFail(c, "نفس بند الأمر مرتين في مرتجع واحد مرفوض", `INSERT INTO sales_return_lines (return_id, order_item_id, item_id, description, qty_requested, unit_price) VALUES ($1, $2, $3, 'x', 1, 1)`, [rid, ord.oiid, it], "sales_return_lines_item_unique");
+      await expectFail(c, "سليم + تالف مايساويش المستلم مرفوض", `UPDATE sales_return_lines SET qty_received = 5, qty_good = 1, qty_scrap = 1 WHERE return_id = $1`, [rid], "sales_return_lines_split_chk");
+      await c.query(`UPDATE sales_returns SET status = 'cancelled' WHERE id = $1`, [rid]);
+      await expectFail(c, "المرتجع المقفول ماينفعش يتعدّل", `UPDATE sales_returns SET reason = 'تغيير' WHERE id = $1`, [rid], "SR_CLOSED");
+      await expectFail(c, "سطور المرتجع المقفول ثابتة", `UPDATE sales_return_lines SET note = 'تغيير' WHERE return_id = $1`, [rid], "SR_CLOSED");
+      await expectFail(c, "المرتجع مابيتحذفش", `DELETE FROM sales_returns WHERE id = $1`, [rid], "SR_NO_DELETE");
+    }
+    const { rows: cnTrg } = await c.query(`SELECT tgname FROM pg_trigger WHERE tgname = 'sales_credit_notes_guard'`);
+    check("إشعار الدائن محمي من التعديل والحذف (trigger)", cnTrg.length === 1);
+  }
+
   // السلامة الشاملة على بيانات الإنتاج الحقيقية (قراءة بس)
   const { rows: bad } = await c.query(`
     SELECT i.id FROM inventory_items i

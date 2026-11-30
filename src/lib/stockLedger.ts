@@ -16,14 +16,14 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Exec = any;
 
-async function accountIds(exec: Exec, codes: string[]): Promise<Map<string, number>> {
+export async function accountIds(exec: Exec, codes: string[]): Promise<Map<string, number>> {
   const rows = (await exec.select({ id: glAccountsTable.id, code: glAccountsTable.code }).from(glAccountsTable).where(inArray(glAccountsTable.code, codes))) as Array<{ id: number; code: string }>;
   const map = new Map(rows.map((r) => [r.code, r.id]));
   for (const c of codes) if (!map.has(c)) throw new LedgerError("AUTO_ACCOUNT_MISSING", `حساب ${c} مش موجود في دليل الحسابات، وربط المخازن محتاجه (شغّل npm run db:migrate)`);
   return map;
 }
 
-async function alreadyPosted(exec: Exec, sourceType: string, sourceId: string): Promise<boolean> {
+export async function alreadyPosted(exec: Exec, sourceType: string, sourceId: string): Promise<boolean> {
   const [row] = await exec.select({ id: glJournalEntriesTable.id }).from(glJournalEntriesTable).where(and(eq(glJournalEntriesTable.sourceType, sourceType), eq(glJournalEntriesTable.sourceId, sourceId))).limit(1);
   return Boolean(row);
 }

@@ -54,11 +54,11 @@ export function buildAging(invoices: readonly AgingInvoice[], asOf: string): { r
   return { rows, totals, totalCents };
 }
 
-export type MovementKind = "invoice" | "payment";
+export type MovementKind = "invoice" | "credit_note" | "payment";
 export interface Movement { kind: MovementKind; id: number; date: string; number: string; cents: bigint; note: string | null }
 export interface StatementLine extends Movement { debitCents: bigint; creditCents: bigint; balanceCents: bigint }
 
-const KIND_ORDER: Record<MovementKind, number> = { invoice: 0, payment: 1 };
+const KIND_ORDER: Record<MovementKind, number> = { invoice: 0, credit_note: 1, payment: 2 };
 
 /**
  * كشف الحساب: رصيد أول المدة = كل الحركات قبل «من»، وبعدين الحركات في المدة بالترتيب (تاريخ ← فاتورة قبل تحصيل ← رقم)
@@ -78,7 +78,7 @@ export function buildStatement(movements: readonly Movement[], from: string | nu
   let credit = 0n;
   const lines = inRange.map((m): StatementLine => {
     const d = m.kind === "invoice" ? m.cents : 0n;
-    const c = m.kind === "payment" ? m.cents : 0n;
+    const c = m.kind === "payment" || m.kind === "credit_note" ? m.cents : 0n;
     balance += d - c;
     debit += d;
     credit += c;

@@ -9,6 +9,7 @@ import { loadSettingValues } from "./settingsStore";
 import { backupHealth, type LastRun } from "./backupCore";
 import { outboxHealth } from "./outboxCore";
 import { TRANSFER_STUCK_HOURS } from "./transferCore";
+import { RETURN_STALE_DAYS } from "./salesReturnCore";
 import { COUNT_STALE_DAYS } from "./stockCountCore";
 import { drainOutbox } from "./outbox";
 import { configHint, suggestAction, summarizeDead, summarizeFailures, type DeadRow, type FailureRow } from "./deliveryDiagnosis";
@@ -592,6 +593,29 @@ const DEFS: CheckDef[] = [
         count: r.length,
         examples: r.map((x) => `${x.number ?? "—"}: ${x.wh} (${x.status === "open" ? "جاري العدّ" : "مستني الاعتماد"} من ${x.days} يوم)`),
         href: "/v2/staff/stock-counts",
+      };
+    },
+  },
+
+  {
+    id: "sales_returns_stale",
+    group: "stock",
+    title: "مرتجعات عملاء معلّقة من فترة",
+    run: async () => {
+      const r = await rows<{ number: string; status: string; days: number }>(sql`
+        SELECT number, status, floor(extract(epoch FROM (now() - requested_at)) / 86400)::int AS days
+        FROM sales_returns
+        WHERE status IN ('requested', 'received', 'inspected') AND requested_at < now() - make_interval(days => ${RETURN_STALE_DAYS})
+        ORDER BY requested_at LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "مفيش مرتجعات معلّقة." };
+      const label = (s: string) => (s === "requested" ? "مستني الاستلام" : s === "received" ? "مستني الفحص" : "مستني الاعتماد");
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "مرتجع", two: "مرتجعين", few: "مرتجعات", many: "مرتجع" })} معلّق من أكتر من ${RETURN_STALE_DAYS} أيام. البضاعة المرتجعة بتفضل برّه رصيد المخزن وإشعار الدائن ماتصدرش لحد ما المرتجع يتقفل.`,
+        action: "كمّل الخطوة الجاية في كل مرتجع (استلام ← فحص ← اعتماد)، أو الغيه لو العميل مارجّعش.",
+        count: r.length,
+        examples: r.map((x) => `${x.number}: ${label(x.status)} من ${x.days} يوم`),
+        href: "/v2/staff/sales",
       };
     },
   },

@@ -56,7 +56,7 @@ export function canTransition(from: ConfirmStatus, to: ConfirmStatus): boolean {
 }
 export const isActive = (s: string): boolean => s === "open" || s === "disputed";
 
-export interface SnapshotLine { kind: "invoice" | "payment"; date: string; number: string; note: string | null; debit: string; credit: string; balance: string }
+export interface SnapshotLine { kind: "invoice" | "credit_note" | "payment"; date: string; number: string; note: string | null; debit: string; credit: string; balance: string }
 export interface Snapshot { balanceCents: bigint; openingCents: bigint; periodFrom: string; lines: SnapshotLine[] }
 
 /** لقطة كشف الحساب لحد يوم `asOf`: الرصيد + آخر 180 يوم حركات (حد أقصى 300، والرصيد الافتتاحي بيتظبط عشان المعادلة تفضل صحيحة). */

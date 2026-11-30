@@ -44,7 +44,7 @@ async function lockCustomerOrders(tx: Exec, contactId: number): Promise<void> {
 /** الفواتير المفتوحة للعميل (قبل فلترة المتبقي)، مع المدفوع من تحصيلات سارية. */
 export async function openInvoicesFor(exec: Exec, contactId: number): Promise<OpenInvoice[]> {
   const res = (await exec.execute(sql`
-    select o.id as id, o.order_number as number, o.date::text as date, o.total::text as total,
+    select o.id as id, o.order_number as number, o.date::text as date, (o.total - coalesce((select sum(cn.total) from sales_credit_notes cn where cn.order_id = o.id), 0))::text as total,
            coalesce(sum(a.amount) filter (where p.status = 'posted'), 0)::text as paid
     from sales_orders o
     left join payment_allocations a on a.sales_order_id = o.id
@@ -90,14 +90,26 @@ async function paidByOrder(tx: Exec, orderIds: number[]): Promise<Map<number, bi
   return map;
 }
 
+/** إجمالي إشعارات الدائن لكل أمر (بتنقص قيمة الفاتورة المستحقة). */
+export async function creditedByOrder(tx: Exec, orderIds: number[]): Promise<Map<number, bigint>> {
+  const map = new Map<number, bigint>();
+  if (orderIds.length === 0) return map;
+  const res = (await tx.execute(sql`
+    select order_id as id, coalesce(sum(total), 0)::text as s from sales_credit_notes
+    where order_id in (${sql.join(orderIds.map((i) => sql`${i}`), sql`, `)}) group by order_id`)) as { rows: Array<{ id: number; s: string }> };
+  for (const r of res.rows) map.set(Number(r.id), signed(r.s));
+  return map;
+}
+
 /** مشحون ومسدّد بالكامل ← مدفوع. (للأمام بس؛ الرجوع بيتم عند إلغاء تحصيل.) */
 async function settleStatuses(tx: Exec, orderIds: number[], actor: PayActor, paymentNumber: string): Promise<number[]> {
   const flipped: number[] = [];
   const paid = await paidByOrder(tx, orderIds);
+  const credited = await creditedByOrder(tx, orderIds);
   for (const id of [...orderIds].sort((a, b) => a - b)) {
     const [o] = await tx.select().from(salesOrdersTable).where(eq(salesOrdersTable.id, id)).limit(1);
     if (!o || o.status !== "shipped") continue;
-    if ((paid.get(id) ?? 0n) >= signed(String(o.total))) {
+    if ((paid.get(id) ?? 0n) >= signed(String(o.total)) - (credited.get(id) ?? 0n)) {
       await tx.update(salesOrdersTable).set({ status: "paid", updatedAt: new Date() }).where(eq(salesOrdersTable.id, id));
       await audit(tx, actor, "payments.order_auto_paid", "sales_order", id, { status: "paid", payment: paymentNumber }, "سُدّد بالكامل من التحصيلات", { status: "shipped" });
       flipped.push(id);
@@ -215,10 +227,11 @@ export async function voidPayment(tx: Exec, paymentId: number, reason: string, a
   const allocs = (await tx.select({ orderId: paymentAllocationsTable.salesOrderId }).from(paymentAllocationsTable).where(eq(paymentAllocationsTable.paymentId, paymentId))) as Array<{ orderId: number }>;
   const orderIds = [...new Set(allocs.map((a) => a.orderId))].sort((a, b) => a - b);
   const paid = await paidByOrder(tx, orderIds);
+  const credited = await creditedByOrder(tx, orderIds);
   const reverted: number[] = [];
   for (const id of orderIds) {
     const [o] = await tx.select().from(salesOrdersTable).where(eq(salesOrdersTable.id, id)).limit(1);
-    if (o && o.status === "paid" && (paid.get(id) ?? 0n) < signed(String(o.total))) {
+    if (o && o.status === "paid" && (paid.get(id) ?? 0n) < signed(String(o.total)) - (credited.get(id) ?? 0n)) {
       await tx.update(salesOrdersTable).set({ status: "shipped", updatedAt: new Date() }).where(eq(salesOrdersTable.id, id));
       await audit(tx, actor, "payments.order_unpaid", "sales_order", id, { status: "shipped", payment: payment.paymentNumber }, `إلغاء التحصيل ${payment.paymentNumber}`, { status: "paid" });
       reverted.push(id);

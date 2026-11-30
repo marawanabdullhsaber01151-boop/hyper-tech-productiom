@@ -77,7 +77,7 @@ function Entries() {
     { key: "n", header: t("lg.col.number"), cell: (r) => <Button size="sm" variant="ghost" onClick={() => setOpen(r.id)}>{r.entryNumber}</Button>, mobile: "title" },
     { key: "d", header: t("lg.col.date"), cell: (r) => formatDate(r.entryDate) },
     { key: "x", header: t("lg.col.desc"), cell: (r) => r.description, mobile: "hide" },
-    { key: "s", header: t("lg.col.source"), cell: (r) => t(k(`lg.src.${["reversal", "sales_invoice", "purchase_receipt", "sales_cogs", "stock_transfer", "stock_count", "customer_payment", "payment_allocation"].includes(r.sourceType) ? r.sourceType : "manual"}`)), mobile: "hide" },
+    { key: "s", header: t("lg.col.source"), cell: (r) => t(k(`lg.src.${["reversal", "sales_invoice", "purchase_receipt", "sales_cogs", "stock_transfer", "stock_count", "credit_note", "customer_payment", "payment_allocation"].includes(r.sourceType) ? r.sourceType : "manual"}`)), mobile: "hide" },
     { key: "t", header: t("lg.col.total"), cell: (r) => money(r.total), numeric: true },
     { key: "st", header: t("lg.col.status"), cell: (r) => <StatusPill tone={r.status === "posted" ? "success" : "warn"}>{t(k(`lg.status.${r.status}`))}</StatusPill> },
   ];

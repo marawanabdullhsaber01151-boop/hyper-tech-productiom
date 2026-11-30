@@ -8,7 +8,7 @@ import { creditPolicySetting } from "../domain/settings-registry";
 import { openInvoicesFor } from "./payments";
 import { outstandingCents } from "./paymentsCore";
 import { toCents } from "./money";
-import { openInvoicesAll, advancesByContact } from "./receivables";
+import { openInvoicesAll, advancesByContact, overpaidByContact } from "./receivables";
 import { becomesReceivable, buildCreditOverview, creditPolicyOf, evaluateCredit, storedLimitCents, type CreditPolicy, type CreditVerdict } from "./creditCore";
 import { signedDecimal } from "./receivablesCore";
 
@@ -39,7 +39,8 @@ export async function customerExposure(exec: Exec, contactId: number, excludeOrd
   const adv = (await exec.execute(sql`
     select coalesce(sum(p.amount - coalesce((select sum(a.amount) from payment_allocations a where a.payment_id = p.id), 0)), 0)::text as s
     from customer_payments p where p.contact_id = ${contactId} and p.status = 'posted'`)) as { rows: Array<{ s: string }> };
-  return { outstandingCents: outstanding, advanceCents: signed(adv.rows[0]?.s ?? "0") };
+  const over = (await overpaidByContact(exec, contactId)).get(contactId) ?? 0n;
+  return { outstandingCents: outstanding, advanceCents: signed(adv.rows[0]?.s ?? "0") + over };
 }
 
 export async function loadCreditPolicy(exec: Exec): Promise<CreditPolicy> {

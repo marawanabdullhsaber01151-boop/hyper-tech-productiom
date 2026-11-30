@@ -48,6 +48,7 @@ describe("م-هـ: ربط المخازن بالدفتر", () => {
     expect(route).toContain("group by w.kind");
     const ui = read("web/src/staff/Ledger.tsx");
     expect(ui).toContain('"stock_transfer", "stock_count"');
+    expect(ui).toContain('"credit_note"');
     const copy = read("web/src/copy/ledger.ts");
     expect(copy).toContain("lg.src.stock_transfer");
     expect(copy).toContain("lg.src.stock_count");
