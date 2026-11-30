@@ -1,4 +1,5 @@
 import "../copy/eInvoice";
+import "../copy/salesReturns";
 import { useState } from "preact/hooks";
 import { useAct } from "../admin/act";
 import { api } from "../admin/api";
@@ -6,7 +7,7 @@ import { t } from "../copy";
 import { Button, ConfirmDialog, InlineAlert, StatusPill, useToast } from "../design/components";
 import { Printer } from "../design/icons";
 import { formatDate } from "../lib/format";
-import { FINANCE_PAGE_ROLES } from "./staffRoles";
+import { FINANCE_PAGE_ROLES, SALES_RETURN_REQUEST_ROLES } from "./staffRoles";
 import type { Invoice } from "./invoiceCore";
 import { printOfficialInvoice } from "./invoicePrint";
 
@@ -19,6 +20,7 @@ export function InvoiceBox({ orderId, orderNumber, role, info, onIssued }: { ord
   const [confirm, setConfirm] = useState(false);
   const canIssue = (FINANCE_PAGE_ROLES as readonly string[]).includes(role);
   const inv = info.invoice;
+  const canReturn = (SALES_RETURN_REQUEST_ROLES as readonly string[]).includes(role);
 
   const issue = async () => {
     const r = await act.run(() => api.post<Invoice>(`/sales/${orderId}/invoice`, {}));
@@ -43,6 +45,7 @@ export function InvoiceBox({ orderId, orderNumber, role, info, onIssued }: { ord
           <div class="sales-detail__pills"><StatusPill tone="success">{t("ei.sealed")}</StatusPill></div>
           <InlineAlert tone="info">{t("ei.locked")}</InlineAlert>
           <Button variant="secondary" icon={Printer} onClick={() => void print()}>{t("ei.print")}</Button>
+          {canReturn ? <a class="sales-muted" href={`/v2/staff/sales-returns?order=${orderId}`}>{t("sr.entry")}</a> : null}
         </>
       ) : (
         <>

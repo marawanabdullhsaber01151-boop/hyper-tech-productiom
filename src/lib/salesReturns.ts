@@ -267,7 +267,7 @@ export async function cancelReturn(tx: Exec, a: ReturnActor, id: number, reason:
 const HEAD = sql`
   select r.id, r.number, r.status, r.reason, r.order_id as "orderId", o.order_number as "orderNumber", i.invoice_number as "invoiceNumber", c.name as "customerName",
          r.warehouse_id as "warehouseId", w.name as "warehouseName", r.credit_total::text as "creditTotal", r.decision_note as "decisionNote",
-         cn.credit_note_number as "creditNoteNumber", r.requested_by as "requestedBy", r.requested_at::text as "requestedAt", r.received_at::text as "receivedAt",
+         cn.credit_note_number as "creditNoteNumber", r.credit_note_id as "creditNoteId", r.requested_by as "requestedBy", r.requested_at::text as "requestedAt", r.received_at::text as "receivedAt",
          r.inspected_at::text as "inspectedAt", r.decided_at::text as "decidedAt",
          (select count(*)::int from sales_return_lines l where l.return_id = r.id) as lines
   from sales_returns r join sales_orders o on o.id = r.order_id join sales_invoices i on i.id = r.invoice_id

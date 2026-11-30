@@ -139,6 +139,14 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
         ],
       },
       {
+        id: "sales-returns",
+        label: "المرتجعات",
+        roles: ["chairman", "executive_manager", "sales_manager", "online_seller", "offline_seller"],
+        pages: [
+          { id: "sales-returns", label: "مرتجعات المبيعات", href: "/v2/staff/sales-returns", roles: ["chairman", "executive_manager", "sales_manager", "online_seller", "offline_seller"] },
+        ],
+      },
+      {
         id: "sales-production",
         label: "متابعة الإنتاج",
         roles: ["sales_manager", "hr", "hr_manager"],
@@ -247,6 +255,7 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
       { id: "wh-finished", label: "مخازن المنتج التام", collapsible: true, roles: KIND_VIEW_ROLES.finished as readonly UserRole[], pages: [{ id: "wh-finished-all", label: "كل مخازن المنتج التام", href: "/v2/staff/warehouses?kind=finished&wh=all", roles: KIND_VIEW_ROLES.finished as readonly UserRole[] }] },
       { id: "wh-transfers", label: "التحويلات بين المخازن", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[], pages: [{ id: "wh-transfers-all", label: "تحويلات بين المخازن", href: "/v2/staff/warehouse-transfers", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[] }] },
       { id: "wh-counts", label: "الجرد والتسويات", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[], pages: [{ id: "wh-counts-all", label: "الجرد والتسويات", href: "/v2/staff/stock-counts", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[] }] },
+      { id: "wh-returns", label: "مرتجعات المبيعات", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"], pages: [{ id: "wh-returns-all", label: "استلام وفحص المرتجعات", href: "/v2/staff/sales-returns", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"] }] },
     ],
   },
   {

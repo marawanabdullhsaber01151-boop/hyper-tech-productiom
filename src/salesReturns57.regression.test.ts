@@ -63,6 +63,6 @@ describe("57أ: مرتجعات العملاء وإشعار الدائن", () => 
   });
   it("الفحص الصحي والتصنيف", () => {
     expect(read("src/lib/systemHealth.ts")).toContain('id: "sales_returns_stale"');
-    expect(read("docs/api-routes-allowlist.json")).toContain("GET /sales-returns");
+    expect(read("docs/api-routes-allowlist.json")).not.toContain("backlog: واجهة المرتجعات"); // اتشالت في 57ب
   });
 });

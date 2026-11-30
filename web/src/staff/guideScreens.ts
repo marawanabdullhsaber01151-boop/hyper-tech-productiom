@@ -50,6 +50,10 @@ export const SCREENS: readonly ScreenDef[] = [
   { id: "stockCounts", side: "staff", pages: ["wh-counts-all"], buttons: [
     { id: "new", src: "sc:new" }, { id: "save", src: "sc:d.save" }, { id: "submit", src: "sc:d.submit" }, { id: "approve", src: "sc:d.approve" }, { id: "reject", src: "sc:d.reject" }, { id: "cancel", src: "sc:d.cancel" },
   ] },
+  { id: "salesReturns", side: "staff", pages: ["sales-returns", "wh-returns-all"], buttons: [
+    { id: "new", src: "sr:new" }, { id: "receive", src: "sr:d.recv.go" }, { id: "inspect", src: "sr:d.insp.go" }, { id: "approve", src: "sr:d.approve" },
+    { id: "reject", src: "sr:d.reject" }, { id: "cancel", src: "sr:d.cancel" }, { id: "print", src: "sr:d.print" },
+  ] },
   { id: "whTransfers", side: "staff", pages: ["wh-transfers-all"], buttons: [
     { id: "new", src: "wt:new" }, { id: "receive", src: "wt:d.receive" }, { id: "reject", src: "wt:d.reject" }, { id: "cancel", src: "wt:d.cancel" },
   ] },

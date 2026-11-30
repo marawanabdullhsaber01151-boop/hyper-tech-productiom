@@ -11,7 +11,7 @@ import { StaffShell } from "../staff/StaffShell";
 import { StaffNotFound } from "../staff/SystemPages";
 import { RoleGuard } from "../staff/RoleGuard";
 import { PURCHASE_ROLES } from "../staff/purchasingCore";
-import { ACTIVITY_PAGE_ROLES, APPROVALS_PAGE_ROLES, CONTACT_ROLES, ENGINEERING_PAGE_ROLES, FOUNDATION_PAGE_ROLES, HEALTH_ROLES, OPERATIONS_ROLES, PLANNING_PAGE_ROLES, PRODUCTION_PAGE_ROLES, RECEIVING_PAGE_ROLES, FINANCE_PAGE_ROLES, REPORT_PAGE_ROLES, SALES_PAGE_ROLES, SETTINGS_PAGE_ROLES, STOCK_ROLES, WAREHOUSE_PAGE_ROLES } from "../staff/staffRoles";
+import { ACTIVITY_PAGE_ROLES, APPROVALS_PAGE_ROLES, CONTACT_ROLES, ENGINEERING_PAGE_ROLES, FOUNDATION_PAGE_ROLES, HEALTH_ROLES, OPERATIONS_ROLES, PLANNING_PAGE_ROLES, PRODUCTION_PAGE_ROLES, RECEIVING_PAGE_ROLES, FINANCE_PAGE_ROLES, REPORT_PAGE_ROLES, SALES_PAGE_ROLES, SETTINGS_PAGE_ROLES, SALES_RETURN_PAGE_ROLES, STOCK_ROLES, WAREHOUSE_PAGE_ROLES } from "../staff/staffRoles";
 import { LazyPage } from "./lazyPage";
 
 const loadSales = () => import("../staff/Sales").then((m) => m.Sales as ComponentType<{ key?: string }>);
@@ -31,6 +31,7 @@ const loadReceiving = () => import("../staff/Receiving").then((m) => m.Receiving
 const loadPlanning = () => import("../staff/Planning").then((m) => m.Planning as ComponentType<{ key?: string }>);
 const loadEngineering = () => import("../staff/Engineering").then((m) => m.Engineering as ComponentType<{ key?: string }>);
 const loadWarehouseTransfers = () => import("../staff/WarehouseTransfers").then((m) => m.WarehouseTransfers as ComponentType<{ key?: string }>);
+const loadSalesReturns = () => import("../staff/SalesReturns").then((m) => m.SalesReturns as ComponentType<{ key?: string }>);
 const loadStockCounts = () => import("../staff/StockCounts").then((m) => m.StockCounts as ComponentType<{ key?: string }>);
 const loadWarehouses = () => import("../staff/Warehouses").then((m) => m.Warehouses as ComponentType<{ key?: string }>);
 const loadStock = () => import("../staff/Stock").then((m) => m.Stock as ComponentType<{ key?: string }>);
@@ -59,6 +60,7 @@ export const staffRoutes: RouteDef[] = [
   { path: "/staff/planning", render: () => <RoleGuard roles={PLANNING_PAGE_ROLES}><LazyPage load={loadPlanning} props={{}} /></RoleGuard> },
   { path: "/staff/engineering", render: () => <RoleGuard roles={ENGINEERING_PAGE_ROLES}><LazyPage key={location.search} load={loadEngineering} props={{}} /></RoleGuard> },
   { path: "/staff/warehouse-transfers", render: () => <RoleGuard roles={WAREHOUSE_PAGE_ROLES}><LazyPage load={loadWarehouseTransfers} props={{}} /></RoleGuard> },
+  { path: "/staff/sales-returns", render: () => <RoleGuard roles={SALES_RETURN_PAGE_ROLES}><LazyPage key={location.search} load={loadSalesReturns} props={{}} /></RoleGuard> },
   { path: "/staff/stock-counts", render: () => <RoleGuard roles={WAREHOUSE_PAGE_ROLES}><LazyPage load={loadStockCounts} props={{}} /></RoleGuard> },
   { path: "/staff/warehouses", render: () => <RoleGuard roles={WAREHOUSE_PAGE_ROLES}><LazyPage key={location.search} load={loadWarehouses} props={{}} /></RoleGuard> },
   { path: "/staff/stock", render: () => <RoleGuard roles={STOCK_ROLES}><LazyPage key={location.search} load={loadStock} props={{}} /></RoleGuard> },

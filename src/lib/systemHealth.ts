@@ -341,7 +341,7 @@ const DEFS: CheckDef[] = [
         action: "افتح كل فاتورة وراجع الأسعار والكميات، وعدّلها لحد ما الإجمالي يتصحح.",
         count: bad.length,
         examples: bad.map((b) => `${b.order_number}: الإجمالي ${b.total} والأصناف ${b.items}`),
-        href: "/v2/staff/sales",
+        href: "/v2/staff/sales-returns",
       };
     },
   },
@@ -615,7 +615,7 @@ const DEFS: CheckDef[] = [
         action: "كمّل الخطوة الجاية في كل مرتجع (استلام ← فحص ← اعتماد)، أو الغيه لو العميل مارجّعش.",
         count: r.length,
         examples: r.map((x) => `${x.number}: ${label(x.status)} من ${x.days} يوم`),
-        href: "/v2/staff/sales",
+        href: "/v2/staff/sales-returns",
       };
     },
   },

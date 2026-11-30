@@ -34,6 +34,7 @@ import { periodsCopy } from "./periods";
 import { eInvoiceCopy } from "./eInvoice";
 import { warehousesCopy } from "./warehouses";
 import { costingCopy } from "./costing";
+import { salesReturnsCopy } from "./salesReturns";
 
 export const lazyCopies = {
   sales: salesCopy,
@@ -68,4 +69,5 @@ export const lazyCopies = {
   eInvoice: eInvoiceCopy,
   warehouses: warehousesCopy,
   costing: costingCopy,
+  salesReturns: salesReturnsCopy,
 } as const;

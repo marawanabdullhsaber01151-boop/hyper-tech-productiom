@@ -8,7 +8,7 @@ import { listScope, manualCreateChannel, parseChannel, PORTAL_INVOICE_NOTE_PREFI
 
 const read = (rel: string) => readFileSync(resolve(process.cwd(), rel), "utf8");
 const salesLinks = (role: string) =>
-  getNavForRole(role as (typeof USER_ROLES)[number]).flatMap((d) => d.subFunctions.flatMap((s) => s.pages.filter((p) => p.href.startsWith("/v2/staff/sales")).map((p) => p.href)));
+  getNavForRole(role as (typeof USER_ROLES)[number]).flatMap((d) => d.subFunctions.flatMap((s) => s.pages.filter((p) => p.href.startsWith("/v2/staff/sales") && !p.href.startsWith("/v2/staff/sales-returns")).map((p) => p.href)));
 
 describe("نطاق القائمة حسب القناة", () => {
   it("بائع الأونلاين يشوف كل فواتير الأونلاين (مش فواتيره بس) ومن غير فلتر منشئ", () => {

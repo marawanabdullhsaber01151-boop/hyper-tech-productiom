@@ -25,9 +25,5 @@
   "POST /operations-control/sales-orders/:id/draft-plan": "backlog: م2 مركز التشغيل (حفظ الخطة كمسودة)",
   "GET /foundation/transitions": "backlog: جدول انتقالات الحالات بدون شاشة (قرار 35ب: مش فيه استعمال تشغيلي)",
   "POST /foundation/transitions": "backlog: إدارة انتقالات الحالات بدون شاشة (قرار 35ب)",
-  "POST /foundation/validate-transition": "backlog: فاحص انتقال حالة بدون شاشة (كان في الصفحة القديمة)",
-  "GET /sales-returns": "backlog: واجهة المرتجعات وإشعار الدائن في الخطوة 57ب (السيرفر جاهز ومختبَر)",
-  "GET /sales-returns/:id": "backlog: واجهة المرتجعات وإشعار الدائن في الخطوة 57ب (السيرفر جاهز ومختبَر)",
-  "POST /sales-returns": "backlog: واجهة المرتجعات وإشعار الدائن في الخطوة 57ب (السيرفر جاهز ومختبَر)",
-  "GET /credit-notes/:id": "backlog: واجهة المرتجعات وإشعار الدائن في الخطوة 57ب (السيرفر جاهز ومختبَر)"
+  "POST /foundation/validate-transition": "backlog: فاحص انتقال حالة بدون شاشة (كان في الصفحة القديمة)"
 }
