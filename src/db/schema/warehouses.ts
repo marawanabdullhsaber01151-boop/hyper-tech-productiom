@@ -82,6 +82,7 @@ export const warehouseTransferLinesTable = pgTable(
     itemId: integer("item_id").notNull().references(() => inventoryItemsTable.id),
     qtySent: numeric("qty_sent", { precision: 14, scale: 3 }).notNull(),
     qtyReceived: numeric("qty_received", { precision: 14, scale: 3 }),
+    unitCost: numeric("unit_cost", { precision: 14, scale: 4 }),
     diffReason: text("diff_reason"),
   },
   (t) => ({

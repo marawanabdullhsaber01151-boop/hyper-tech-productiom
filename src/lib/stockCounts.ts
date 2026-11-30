@@ -6,6 +6,7 @@ import { db } from "../db";
 import { inventoryItemsTable, stockBalancesTable, stockCountLinesTable, stockCountsTable, warehousesTable } from "../db/schema";
 import { writeAuditEvent } from "./governance";
 import { applyStockMovement } from "./stock";
+import { postCountAdjustment } from "./stockLedger";
 import { ABC_CLASSES, ABC_WINDOW_DAYS, abcClassify, approvalLevel, cancelCountAllowed, COUNT_ACT_ROLES, countNumber, deciderAllowed, deltaText, MAX_COUNT_LINES, planCount, type AbcClass, type ApprovalLevel, type CountLineState } from "./stockCountCore";
 import { reasonProblem } from "./transferCore";
 import { inScope } from "./warehouseAccess";
@@ -168,7 +169,9 @@ export async function approveCount(tx: Tx, a: Actor, id: number, note?: string |
     applied++;
   }
   await tx.update(stockCountsTable).set({ status: "approved", decidedBy: a.userId, decidedAt: new Date(), decisionNote: note?.trim() || null }).where(eq(stockCountsTable.id, id));
-  await audit(tx, a, "stock_counts.approved", id, { number: c.number, level, applied, totalValue: c.totalDiffValue });
+  // الدفتر: صافي الفرق بقيمة لقطة التكلفة المعتمدة، على حساب مخزون نوع المخزن مقابل «فروق جرد المخزون» (نفس المعاملة).
+  const gl = await postCountAdjustment(tx, { countId: id, number: c.number, kind: w?.kind ?? "raw", lines: lines.map((l) => ({ systemQty: String(l.systemQty), countedQty: l.countedQty === null ? null : String(l.countedQty), unitCost: l.unitCost === null ? null : String(l.unitCost) })) }, { userId: a.userId, username: a.username });
+  await audit(tx, a, "stock_counts.approved", id, { number: c.number, level, applied, totalValue: c.totalDiffValue, ledger: { posted: gl.posted, netCents: String(gl.netCents) } });
   return { id, number: c.number, submittedBy: c.submittedBy, applied };
 }
 

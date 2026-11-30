@@ -168,6 +168,26 @@ try {
     check("مسح الجرد بيمسح سطوره", r.length === 0);
   }
 
+  // ───── هجرة 0114: ربط المخازن بالدفتر ─────
+  const { rows: glv } = await c.query(`SELECT type, normal_side, is_postable FROM gl_accounts WHERE code = '5160'`);
+  check("حساب 5160 فروق جرد المخزون موجود (هجرة 0114)", glv.length === 1 && glv[0].type === "expense" && glv[0].normal_side === "debit" && glv[0].is_postable === true, "شغّل npm run db:migrate");
+  const { rows: stk } = await c.query(`SELECT code FROM gl_accounts WHERE code IN ('1150','1160','1170') AND is_postable = true`);
+  check("حسابات مخزون الأنواع الثلاثة موجودة وتقبل الترحيل", stk.length === 3);
+  const { rows: ucol } = await c.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'warehouse_transfer_lines' AND column_name = 'unit_cost'`);
+  check("warehouse_transfer_lines.unit_cost موجود", ucol.length === 1);
+  if (ucol.length && tbl[0].t && tbl[0].l) {
+    const w3 = (await c.query(`INSERT INTO warehouses (code, name, kind) VALUES ('__CHK_G__', '__chk_g__', 'wip') RETURNING id`)).rows[0].id;
+    const it3 = (await c.query(`INSERT INTO inventory_items (name, category, qty) VALUES ('__chk_g_item__', 'raw_material', 0) RETURNING id`)).rows[0].id;
+    const t3 = (await c.query(`INSERT INTO warehouse_transfers (from_warehouse_id, to_warehouse_id) VALUES ($1, $2) RETURNING id`, [wh.raw, w3])).rows[0].id;
+    await expectFail(c, "لقطة تكلفة بالسالب مرفوضة", `INSERT INTO warehouse_transfer_lines (transfer_id, item_id, qty_sent, unit_cost) VALUES ($1, $2, 1, -1)`, [t3, it3], "warehouse_transfer_lines_cost_chk");
+    await c.query(`INSERT INTO warehouse_transfer_lines (transfer_id, item_id, qty_sent, unit_cost) VALUES ($1, $2, 1, 12.5)`, [t3, it3]);
+    r = (await c.query(`SELECT unit_cost::text AS u FROM warehouse_transfer_lines WHERE transfer_id = $1`, [t3])).rows;
+    check("لقطة التكلفة بتتحفظ بـ4 خانات", r[0]?.u === "12.5000");
+  }
+  // فحص تقييم المخزون حسب النوع (قراءة بس): كل الأرصدة ليها مخزن بنوع معروف
+  const { rows: kinds } = await c.query(`SELECT count(*)::int AS n FROM stock_balances sb JOIN warehouses w ON w.id = sb.warehouse_id WHERE w.kind NOT IN ('raw','wip','finished')`);
+  check("كل رصيد في مخزن بنوع من الأنواع الثلاثة", kinds[0].n === 0);
+
   // السلامة الشاملة على بيانات الإنتاج الحقيقية (قراءة بس)
   const { rows: bad } = await c.query(`
     SELECT i.id FROM inventory_items i

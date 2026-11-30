@@ -5,6 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { inventoryItemsTable, warehouseTransferLinesTable, warehouseTransfersTable, warehousesTable } from "../db/schema";
 import { writeAuditEvent } from "./governance";
+import { postTransferReclass } from "./stockLedger";
 import { applyStockMovement } from "./stock";
 import { cancelAllowed, planReceipt, reasonProblem, receiverAllowed, routeProblem, transferNumber, TRANSFER_ACT_ROLES, type Line, type SentLine } from "./transferCore";
 import { inScope } from "./warehouseAccess";
@@ -97,7 +98,10 @@ export async function receiveTransfer(tx: Tx, a: Actor, id: number, inputs: unkn
     await giveBack(tx, t, it.itemId, it.shortage, "نقص استلام رجع للمرسل: تحويل");
   }
   await tx.update(warehouseTransfersTable).set({ status: "received", hasDiff: plan.hasDiff, closedBy: a.userId, closedAt: new Date() }).where(eq(warehouseTransfersTable.id, id));
-  await audit(tx, a, "warehouse_transfers.received", id, { number: t.number, hasDiff: plan.hasDiff, lines: lines.length });
+  // الدفتر: انتقال بين نوعين = إعادة تصنيف بمتوسط التكلفة بالكمية المستلمة فعلًا (نفس المعاملة، فمفيش حركة من غير قيد).
+  const from = await warehouseOf(tx, t.fromWarehouseId);
+  const gl = await postTransferReclass(tx, { transferId: id, number: t.number, fromKind: from.kind, toKind: to.kind, lines: plan.items.map((it) => ({ itemId: it.itemId, qty: qtyText(it.received) })) }, { userId: a.userId, username: a.username });
+  await audit(tx, a, "warehouse_transfers.received", id, { number: t.number, hasDiff: plan.hasDiff, lines: lines.length, ledger: { posted: gl.posted, cents: String(gl.cents), unvalued: gl.unvalued } });
   return { id, number: t.number, hasDiff: plan.hasDiff, fromWarehouseId: t.fromWarehouseId, createdBy: t.createdBy };
 }
 

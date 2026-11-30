@@ -275,31 +275,43 @@ router.put("/ledger/auto-posting", ...write, async (req, res, next) => {
 
 /* ---------------- تقييم المخزون مقابل الدفتر (49ب) ---------------- */
 const signedCents = (v: string): bigint => (v.startsWith("-") ? -toCents(v.slice(1)) : toCents(v));
-const VALUATION_ACCOUNTS: Record<string, string> = { raw_material: "1150", wip: "1160", finished_good: "1170" };
+// التقييم حسب نوع المخزن (م-هـ): الخام ممكن يبقى في تحت التشغيل، فحساب المخزون بيتبع المخزن مش فئة الصنف.
+// الشكل المرجّع ثابت للواجهة: category بتاخد raw_material/wip/finished_good بالترتيب نفسه.
+const VALUATION_KINDS: Array<{ kind: string; category: string; code: string }> = [
+  { kind: "raw", category: "raw_material", code: "1150" },
+  { kind: "wip", category: "wip", code: "1160" },
+  { kind: "finished", category: "finished_good", code: "1170" },
+];
 
 router.get("/ledger/inventory-valuation", ...view, async (_req, res, next) => {
   try {
     const stock = await db.execute(sql`
-      select category, count(*)::int as items,
-             count(*) filter (where qty > 0 and avg_cost = 0)::int as unvalued,
-             coalesce(sum(round(qty * avg_cost, 2)), 0)::text as value
-      from inventory_items group by category`);
+      select w.kind as kind,
+             count(distinct sb.item_id) filter (where sb.qty > 0)::int as items,
+             count(distinct sb.item_id) filter (where sb.qty > 0 and i.avg_cost = 0)::int as unvalued,
+             coalesce(sum(round(sb.qty * i.avg_cost, 2)), 0)::text as value
+      from warehouses w
+      left join stock_balances sb on sb.warehouse_id = w.id
+      left join inventory_items i on i.id = sb.item_id
+      group by w.kind`);
     const gl = await db.execute(sql`
       select a.code as code, coalesce(sum(l.debit - l.credit), 0)::text as balance
       from gl_accounts a left join gl_journal_lines l on l.account_id = a.id
       where a.code in ('1150', '1160', '1170') group by a.code`);
     const glByCode = new Map((gl.rows as Array<{ code: string; balance: string }>).map((r) => [r.code, r.balance]));
-    const rows = (stock.rows as Array<{ category: string; items: number; unvalued: number; value: string }>).map((r) => {
-      const code = VALUATION_ACCOUNTS[r.category] ?? "1150";
-      const ledgerBalance = glByCode.get(code) ?? "0";
+    const byKind = new Map((stock.rows as Array<{ kind: string; items: number; unvalued: number; value: string }>).map((r) => [r.kind, r]));
+    const rows = VALUATION_KINDS.map((k) => {
+      const r = byKind.get(k.kind);
+      const value = r?.value ?? "0";
+      const ledgerBalance = glByCode.get(k.code) ?? "0";
       return {
-        category: r.category,
-        accountCode: code,
-        items: r.items,
-        unvalued: r.unvalued,
-        stockValue: r.value,
+        category: k.category,
+        accountCode: k.code,
+        items: r?.items ?? 0,
+        unvalued: r?.unvalued ?? 0,
+        stockValue: value,
         ledgerBalance,
-        difference: centsToString(signedCents(r.value) - signedCents(ledgerBalance)),
+        difference: centsToString(signedCents(value) - signedCents(ledgerBalance)),
       };
     });
     res.json({ items: rows });
