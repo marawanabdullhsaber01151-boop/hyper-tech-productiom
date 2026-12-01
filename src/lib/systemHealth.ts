@@ -10,6 +10,7 @@ import { backupHealth, type LastRun } from "./backupCore";
 import { outboxHealth } from "./outboxCore";
 import { TRANSFER_STUCK_HOURS } from "./transferCore";
 import { RETURN_STALE_DAYS } from "./salesReturnCore";
+import { RTV_STALE_DAYS } from "./supplierReturnCore";
 import { COUNT_STALE_DAYS } from "./stockCountCore";
 import { drainOutbox } from "./outbox";
 import { configHint, suggestAction, summarizeDead, summarizeFailures, type DeadRow, type FailureRow } from "./deliveryDiagnosis";
@@ -593,6 +594,29 @@ const DEFS: CheckDef[] = [
         count: r.length,
         examples: r.map((x) => `${x.number ?? "—"}: ${x.wh} (${x.status === "open" ? "جاري العدّ" : "مستني الاعتماد"} من ${x.days} يوم)`),
         href: "/v2/staff/stock-counts",
+      };
+    },
+  },
+
+  {
+    id: "supplier_returns_stale",
+    group: "stock",
+    title: "مرتجعات موردين معلّقة من فترة",
+    run: async () => {
+      const r = await rows<{ number: string; status: string; days: number }>(sql`
+        SELECT return_number AS number, status, floor(extract(epoch FROM (now() - requested_at)) / 86400)::int AS days
+        FROM supplier_returns
+        WHERE status IN ('requested', 'approved') AND requested_at < now() - make_interval(days => ${RTV_STALE_DAYS})
+        ORDER BY requested_at LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "مفيش مرتجعات موردين معلّقة." };
+      const label = (s: string) => (s === "requested" ? "مستني الاعتماد" : "مستني الصرف");
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "مرتجع مورد", two: "مرتجعين موردين", few: "مرتجعات موردين", many: "مرتجع مورد" })} معلّق من أكتر من ${RTV_STALE_DAYS} أيام.`,
+        action: "اعتمد أو اصرف كل مرتجع، أو الغيه لو المورد اتفق على حاجة تانية.",
+        count: r.length,
+        examples: r.map((x) => `${x.number}: ${label(x.status)} من ${x.days} يوم`),
+        href: "/v2/staff/supplier-returns",
       };
     },
   },

@@ -215,6 +215,34 @@ try {
     check("إشعار الدائن محمي من التعديل والحذف (trigger)", cnTrg.length === 1);
   }
 
+  // ───── هجرة 0116: مرتجعات الموردين وإشعار المدين ─────
+  const { rows: rtv } = await c.query(`SELECT to_regclass('supplier_returns') AS a, to_regclass('supplier_return_lines') AS b, to_regclass('supplier_debit_notes') AS c`);
+  check("جداول مرتجعات الموردين وإشعار المدين موجودة (هجرة 0116)", !!rtv[0].a && !!rtv[0].b && !!rtv[0].c, "شغّل npm run db:migrate");
+  const { rows: rseq } = await c.query(`SELECT sequence_key FROM phase0_number_sequences WHERE sequence_key IN ('supplier_return','debit_note')`);
+  check("ترقيم RTV وDN موجود", rseq.length === 2);
+  if (rtv[0].a && rtv[0].b && rtv[0].c) {
+    const rc = (await c.query(`SELECT rc.id AS rid, rc.po_id AS pid, rc.warehouse_id AS wid, l.id AS lid, l.po_item_id AS piid, l.inventory_item_id AS iid FROM purchase_receipts rc JOIN purchase_receipt_lines l ON l.receipt_id = rc.id WHERE rc.status IN ('accepted','partially_accepted') AND rc.warehouse_id IS NOT NULL AND coalesce(l.qty_accepted, 0) > 0 LIMIT 1`)).rows[0];
+    if (!rc) {
+      check("اختبار سلوك مرتجعات الموردين (محتاج استلام مقبول؛ مفيش دلوقتي)", true);
+    } else {
+      const ins = `INSERT INTO supplier_returns (return_number, po_id, receipt_id, warehouse_id, reason, requested_by`;
+      const rid = (await c.query(`${ins}) VALUES ('__CHK_V__', $1, $2, $3, 'فحص', 0) RETURNING id`, [rc.pid, rc.rid, rc.wid])).rows[0].id;
+      await expectFail(c, "حالة مرتجع مورد غلط مرفوضة", `${ins}, status) VALUES ('__CHK_V2__', $1, $2, $3, 'فحص', 0, 'lost')`, [rc.pid, rc.rid, rc.wid], "supplier_returns_status_check");
+      await expectFail(c, "سبب أقصر من 3 حروف مرفوض", `${ins}) VALUES ('__CHK_V3__', $1, $2, $3, 'x', 0)`, [rc.pid, rc.rid, rc.wid], "supplier_returns_reason_check");
+      await expectFail(c, "قفز من requested لـdispatched مرفوض", `UPDATE supplier_returns SET status = 'dispatched' WHERE id = $1`, [rid], "RTV_FLOW");
+      const li = `INSERT INTO supplier_return_lines (return_id, receipt_line_id, po_item_id, inventory_item_id, description, qty, unit_price, amount) VALUES ($1, $2, $3, $4, 'x', `;
+      await c.query(`${li}1, 1, 1)`, [rid, rc.lid, rc.piid, rc.iid]);
+      await expectFail(c, "نفس بند الإيصال مرتين في مرتجع واحد مرفوض", `${li}1, 1, 1)`, [rid, rc.lid, rc.piid, rc.iid], "supplier_return_lines_return_id_receipt_line_id_key");
+      await expectFail(c, "كمية صفر مرفوضة", `UPDATE supplier_return_lines SET qty = 0 WHERE return_id = $1`, [rid], "supplier_return_lines_qty_check");
+      await c.query(`UPDATE supplier_returns SET status = 'cancelled' WHERE id = $1`, [rid]);
+      await expectFail(c, "المرتجع المقفول ماينفعش يتعدّل", `UPDATE supplier_returns SET reason = 'تغيير' WHERE id = $1`, [rid], "RTV_CLOSED");
+      await expectFail(c, "بنود المرتجع المقفول ثابتة", `UPDATE supplier_return_lines SET description = 'تغيير' WHERE return_id = $1`, [rid], "RTV_CLOSED");
+      await expectFail(c, "المرتجع مابيتحذفش", `DELETE FROM supplier_returns WHERE id = $1`, [rid], "RTV_NO_DELETE");
+    }
+    const { rows: dnTrg } = await c.query(`SELECT tgname FROM pg_trigger WHERE tgname = 'supplier_debit_notes_guard'`);
+    check("إشعار المدين محمي من التعديل والحذف (trigger)", dnTrg.length === 1);
+  }
+
   // السلامة الشاملة على بيانات الإنتاج الحقيقية (قراءة بس)
   const { rows: bad } = await c.query(`
     SELECT i.id FROM inventory_items i
