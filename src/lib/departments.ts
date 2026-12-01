@@ -221,28 +221,6 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
     ],
   },
   {
-    id: "warehouse",
-    label: "المخازن",
-    icon: "warehouse",
-    roles: ["chairman", "warehouse_manager", "storekeeper"],
-    subFunctions: [
-      {
-        id: "warehouse-stock",
-        label: "المخزون",
-        roles: ["chairman", "warehouse_manager", "storekeeper"],
-        pages: [
-          { id: "inventory", label: "المخزن", href: "/v2/staff/stock", roles: ["chairman", "warehouse_manager", "storekeeper"] },
-          { id: "material", label: "المواد الخام", href: "/v2/staff/stock?cat=raw_material", roles: ["chairman", "warehouse_manager", "storekeeper"] },
-          { id: "purchases-receive", label: "استلام أوامر الشراء", href: "/v2/staff/purchases", roles: ["chairman", "warehouse_manager", "storekeeper"] },
-          { id: "production-requests-warehouse", label: "طلبات إنتاج بانتظار المخزن", href: "/v2/staff/production?tab=requests", roles: ["chairman", "warehouse_manager", "storekeeper"] },
-          { id: "movements", label: "حركات المخزون", href: "/v2/staff/stock?tab=movements", roles: ["chairman", "warehouse_manager", "storekeeper"] },
-          { id: "reports", label: "تقرير المخزون", href: "/v2/staff/reports", roles: ["warehouse_manager"] },
-          { id: "factory-warehouse-manager", label: "قرار خامات أوامر الإنتاج", href: "/v2/staff/production?tab=orders", roles: ["chairman", "warehouse_manager", "storekeeper"] },
-        ],
-      },
-    ],
-  },
-  {
     // إدارة المخازن: تلات قوايم مطوية (خام / تحت تشغيل / تام) وجواها مخازن كل نوع. المخازن نفسها بتتضاف ديناميكيًا من /nav
     // (مخزن لكل زرار + «مخزن جديد» للإدارة ومدير المخازن) بحسب الدور ونطاق أمين المخزن.
     id: "warehouse-mgmt",
@@ -250,9 +228,31 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
     icon: "warehouse",
     roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[],
     subFunctions: [
-      { id: "wh-raw", label: "مخازن الخامات", collapsible: true, roles: KIND_VIEW_ROLES.raw as readonly UserRole[], pages: [{ id: "wh-raw-all", label: "كل مخازن الخامات", href: "/v2/staff/warehouses?kind=raw&wh=all", roles: KIND_VIEW_ROLES.raw as readonly UserRole[] }] },
+      {
+        // المخزون العام (كان قسم «المخزن» القديم، اتدمج هنا في W1 من غير ما أي رابط أو صلاحية تتغير).
+        id: "wh-overview",
+        label: "المخزون",
+        roles: ["chairman", "warehouse_manager", "storekeeper"],
+        pages: [
+          { id: "inventory", label: "المخزن", href: "/v2/staff/stock", roles: ["chairman", "warehouse_manager", "storekeeper"] },
+          { id: "material", label: "المواد الخام", href: "/v2/staff/stock?cat=raw_material", roles: ["chairman", "warehouse_manager", "storekeeper"] },
+          { id: "movements", label: "حركات المخزون", href: "/v2/staff/stock?tab=movements", roles: ["chairman", "warehouse_manager", "storekeeper"] },
+          { id: "reports", label: "تقرير المخزون", href: "/v2/staff/reports", roles: ["warehouse_manager"] },
+        ],
+      },
+      { id: "wh-raw", label: "مخازن الخامات", collapsible: true, roles: KIND_VIEW_ROLES.raw as readonly UserRole[], pages: [{ id: "wh-raw-all", label: "كل مخازن الخامات", href: "/v2/staff/warehouses?kind=raw&wh=all", roles: KIND_VIEW_ROLES.raw as readonly UserRole[] }, { id: "purchases-receive", label: "استلام وفحص الخامات", href: "/v2/staff/purchases", roles: ["chairman", "warehouse_manager", "storekeeper"] }] },
       { id: "wh-wip", label: "مخازن تحت التشغيل", collapsible: true, roles: KIND_VIEW_ROLES.wip as readonly UserRole[], pages: [{ id: "wh-wip-all", label: "كل مخازن تحت التشغيل", href: "/v2/staff/warehouses?kind=wip&wh=all", roles: KIND_VIEW_ROLES.wip as readonly UserRole[] }] },
       { id: "wh-finished", label: "مخازن المنتج التام", collapsible: true, roles: KIND_VIEW_ROLES.finished as readonly UserRole[], pages: [{ id: "wh-finished-all", label: "كل مخازن المنتج التام", href: "/v2/staff/warehouses?kind=finished&wh=all", roles: KIND_VIEW_ROLES.finished as readonly UserRole[] }] },
+      {
+        // قرارات المخزن على أوامر وطلبات الإنتاج (كانت في القسم القديم).
+        id: "wh-production",
+        label: "طلبات الإنتاج",
+        roles: ["chairman", "warehouse_manager", "storekeeper"],
+        pages: [
+          { id: "production-requests-warehouse", label: "طلبات إنتاج بانتظار المخزن", href: "/v2/staff/production?tab=requests", roles: ["chairman", "warehouse_manager", "storekeeper"] },
+          { id: "factory-warehouse-manager", label: "قرار خامات أوامر الإنتاج", href: "/v2/staff/production?tab=orders", roles: ["chairman", "warehouse_manager", "storekeeper"] },
+        ],
+      },
       { id: "wh-transfers", label: "التحويلات بين المخازن", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[], pages: [{ id: "wh-transfers-all", label: "تحويلات بين المخازن", href: "/v2/staff/warehouse-transfers", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[] }] },
       { id: "wh-counts", label: "الجرد والتسويات", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[], pages: [{ id: "wh-counts-all", label: "الجرد والتسويات", href: "/v2/staff/stock-counts", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[] }] },
       { id: "wh-returns", label: "مرتجعات المبيعات", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"], pages: [{ id: "wh-returns-all", label: "استلام وفحص المرتجعات", href: "/v2/staff/sales-returns", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"] }, { id: "wh-supplier-returns-all", label: "مرتجعات الموردين (صرف)", href: "/v2/staff/supplier-returns", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"] }] },

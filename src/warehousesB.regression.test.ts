@@ -15,6 +15,8 @@ const movements = read("src/routes/movements.ts");
 const nav = read("src/routes/nav.ts");
 const main = read("src/main.ts");
 
+const STATIC_SUBS = ["wh-overview", "wh-production", "wh-transfers", "wh-counts", "wh-returns"];
+
 describe("الهجرة 0111", () => {
   it("بعد 0110 مباشرة وفيها Rollback", () => {
     const files = readdirSync(resolve(root, "migrations")).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
@@ -106,7 +108,7 @@ describe("السايدبار", () => {
     expect(nav).toContain("active");
   });
   it("كل دور بيشوف نوعه بس", () => {
-    const kinds = (role: string) => (getNavForRole(role as never).find((d) => d.id === "warehouse-mgmt")?.subFunctions.map((s) => s.id).filter((id) => id !== "wh-transfers" && id !== "wh-counts" && id !== "wh-returns") ?? []);
+    const kinds = (role: string) => (getNavForRole(role as never).find((d) => d.id === "warehouse-mgmt")?.subFunctions.map((s) => s.id).filter((id) => !STATIC_SUBS.includes(id)) ?? []);
     expect(kinds("chairman")).toEqual(["wh-raw", "wh-wip", "wh-finished"]);
     expect(kinds("buyer")).toEqual(["wh-raw"]);
     expect(kinds("production_manager")).toEqual(["wh-raw", "wh-wip"]);
@@ -117,7 +119,7 @@ describe("السايدبار", () => {
   });
   it("القوايم مطوية والصفحات بتفتح نفس الصفحة بنوعها", () => {
     const d = getNavForRole("chairman").find((x) => x.id === "warehouse-mgmt")!;
-    for (const s of d.subFunctions.filter((x) => x.id !== "wh-transfers" && x.id !== "wh-counts" && x.id !== "wh-returns")) {
+    for (const s of d.subFunctions.filter((x) => !STATIC_SUBS.includes(x.id))) {
       expect(s.collapsible).toBe(true);
       expect(s.pages[0]!.href).toMatch(/^\/v2\/staff\/warehouses\?kind=(raw|wip|finished)&wh=all$/);
     }

@@ -84,6 +84,7 @@ router.get("/nav", requireAuth, async (req, res, next) => {
           : {
               ...d,
               subFunctions: d.subFunctions.map((sf) => {
+                if (sf.id === "wh-overview" || sf.id === "wh-production") return sf; // صفحات ثابتة مش مخازن
                 if (sf.id === "wh-transfers" || sf.id === "wh-counts" || sf.id === "wh-returns") return sf; // صفحة التحويلات ثابتة (مش مخزن)
                 const kind = sf.id.replace("wh-", "");
                 const own = whs.filter((w) => w.kind === kind).map((w) => ({ id: `wh-${w.id}`, label: w.name, href: `/v2/staff/warehouses?kind=${kind}&wh=${w.id}`, roles: [role] }));

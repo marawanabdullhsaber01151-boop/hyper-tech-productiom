@@ -80,13 +80,12 @@ export const MAP_NODES: readonly MapNode[] = [
   { id: "purchasing", x: 440, y: 60, dept: "purchasing" },
   { id: "portal", x: 700, y: 60, dept: "customer-portal" },
   { id: "production", x: 180, y: 190, dept: "production" },
-  { id: "warehouse", x: 440, y: 190, dept: "warehouse" },
+  { id: "warehouse", x: 440, y: 190, dept: "warehouse-mgmt" },
   { id: "sales", x: 700, y: 190, dept: "sales" },
   { id: "quality", x: 180, y: 320, dept: "quality" },
   { id: "approvals", x: 440, y: 320, dept: "approvals" },
   { id: "accounting", x: 700, y: 320, dept: "foundation-data" },
   { id: "management", x: 440, y: 450, dept: "top-management" },
-  { id: "whmgmt", x: 180, y: 450, dept: "warehouse-mgmt" },
 ];
 export interface MapEdge { from: string; to: string; key: string }
 export const MAP_EDGES: readonly MapEdge[] = [
@@ -101,7 +100,6 @@ export const MAP_EDGES: readonly MapEdge[] = [
   { from: "management", to: "approvals", key: "decide" },
   { from: "accounting", to: "management", key: "reports" },
   { from: "operations", to: "production", key: "dispatch" },
-  { from: "management", to: "whmgmt", key: "stockwatch" },
 ];
 
 // ── رحلة أمر البيع ──
