@@ -10,6 +10,10 @@ export const HEALTH_ROLES = ["chairman", "executive_manager"] as const;
 export const SALES_PAGE_ROLES = SALES_ROLES;
 
 /** لازم تتطابق مع RETURN_VIEW_ROLES في السيرفر (src/lib/salesReturnCore.ts). */
+/** لازم تتطابق مع RTV_VIEW_ROLES / RTV_REQUEST_ROLES في السيرفر (src/lib/supplierReturnCore.ts). */
+export const SUPPLIER_RETURN_PAGE_ROLES = ["chairman", "executive_manager", "purchasing_manager", "buyer", "warehouse_manager", "storekeeper"] as const;
+export const SUPPLIER_RETURN_REQUEST_ROLES = ["chairman", "executive_manager", "purchasing_manager", "buyer"] as const;
+
 /** نفس RETURN_REQUEST_ROLES في السيرفر. */
 export const SALES_RETURN_REQUEST_ROLES = ["chairman", "executive_manager", "sales_manager", "offline_seller", "online_seller"] as const;
 export const SALES_RETURN_PAGE_ROLES = ["chairman", "executive_manager", "sales_manager", "offline_seller", "online_seller", "warehouse_manager", "storekeeper"] as const;

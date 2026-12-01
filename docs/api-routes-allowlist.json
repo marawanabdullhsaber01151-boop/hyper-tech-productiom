@@ -25,14 +25,5 @@
   "POST /operations-control/sales-orders/:id/draft-plan": "backlog: م2 مركز التشغيل (حفظ الخطة كمسودة)",
   "GET /foundation/transitions": "backlog: جدول انتقالات الحالات بدون شاشة (قرار 35ب: مش فيه استعمال تشغيلي)",
   "POST /foundation/transitions": "backlog: إدارة انتقالات الحالات بدون شاشة (قرار 35ب)",
-  "POST /foundation/validate-transition": "backlog: فاحص انتقال حالة بدون شاشة (كان في الصفحة القديمة)",
-  "GET /supplier-returns": "backlog: مرتجعات الموردين (57ج) واجهتها في 57د",
-  "GET /supplier-returns/receipt/:receiptId": "backlog: مرتجعات الموردين (57ج) واجهتها في 57د",
-  "GET /supplier-returns/:id": "backlog: مرتجعات الموردين (57ج) واجهتها في 57د",
-  "POST /supplier-returns": "backlog: مرتجعات الموردين (57ج) واجهتها في 57د",
-  "POST /supplier-returns/:id/approve": "backlog: مرتجعات الموردين (57ج) واجهتها في 57د",
-  "POST /supplier-returns/:id/reject": "backlog: مرتجعات الموردين (57ج) واجهتها في 57د",
-  "POST /supplier-returns/:id/dispatch": "backlog: مرتجعات الموردين (57ج) واجهتها في 57د",
-  "POST /supplier-returns/:id/cancel": "backlog: مرتجعات الموردين (57ج) واجهتها في 57د",
-  "GET /debit-notes/:id": "backlog: مرتجعات الموردين (57ج) واجهتها في 57د"
+  "POST /foundation/validate-transition": "backlog: فاحص انتقال حالة بدون شاشة (كان في الصفحة القديمة)"
 }

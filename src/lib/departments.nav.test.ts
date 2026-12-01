@@ -52,9 +52,10 @@ describe("/nav لكل دور من الـ18 (قبول المرحلة ١)", () => 
       expect(wh?.subFunctions.map((s) => s.id)).toEqual(["wh-raw", "wh-transfers", "wh-counts"]);
       const depts = all.filter((d) => d.id !== "warehouse-mgmt");
       expect(depts.map((d) => d.id)).toEqual(["purchasing"]);
-      expect(pageIds(role).filter((id) => id !== "approvals" && !id.startsWith("wh-"))).toEqual(role === "purchasing_manager" ? ["purchases", "reports", "stock-view"] : ["purchases", "stock-view"]);
+      expect(pageIds(role).filter((id) => id !== "approvals" && !id.startsWith("wh-"))).toEqual(role === "purchasing_manager" ? ["purchases", "reports", "supplier-returns", "stock-view"] : ["purchases", "supplier-returns", "stock-view"]);
       expect(depts[0]!.subFunctions[0]!.pages[0]!.href).toBe("/v2/staff/purchases");
-      expect(depts[0]!.subFunctions[1]!.pages[0]!.href).toBe("/v2/staff/stock");
+      expect(depts[0]!.subFunctions[1]!.pages[0]!.href).toBe("/v2/staff/supplier-returns");
+      expect(depts[0]!.subFunctions[2]!.pages[0]!.href).toBe("/v2/staff/stock");
     }
   });
 

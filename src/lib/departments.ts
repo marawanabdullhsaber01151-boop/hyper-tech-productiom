@@ -255,7 +255,7 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
       { id: "wh-finished", label: "مخازن المنتج التام", collapsible: true, roles: KIND_VIEW_ROLES.finished as readonly UserRole[], pages: [{ id: "wh-finished-all", label: "كل مخازن المنتج التام", href: "/v2/staff/warehouses?kind=finished&wh=all", roles: KIND_VIEW_ROLES.finished as readonly UserRole[] }] },
       { id: "wh-transfers", label: "التحويلات بين المخازن", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[], pages: [{ id: "wh-transfers-all", label: "تحويلات بين المخازن", href: "/v2/staff/warehouse-transfers", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[] }] },
       { id: "wh-counts", label: "الجرد والتسويات", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[], pages: [{ id: "wh-counts-all", label: "الجرد والتسويات", href: "/v2/staff/stock-counts", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[] }] },
-      { id: "wh-returns", label: "مرتجعات المبيعات", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"], pages: [{ id: "wh-returns-all", label: "استلام وفحص المرتجعات", href: "/v2/staff/sales-returns", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"] }] },
+      { id: "wh-returns", label: "مرتجعات المبيعات", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"], pages: [{ id: "wh-returns-all", label: "استلام وفحص المرتجعات", href: "/v2/staff/sales-returns", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"] }, { id: "wh-supplier-returns-all", label: "مرتجعات الموردين (صرف)", href: "/v2/staff/supplier-returns", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"] }] },
     ],
   },
   {
@@ -271,6 +271,14 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
         pages: [
           { id: "purchases", label: "الاحتياجات وأوامر الشراء", href: "/v2/staff/purchases", roles: ["chairman", "purchasing_manager", "buyer"] },
           { id: "reports", label: "تقرير المشتريات", href: "/v2/staff/reports", roles: ["purchasing_manager"] },
+        ],
+      },
+      {
+        id: "purchasing-returns",
+        label: "المرتجعات",
+        roles: ["chairman", "purchasing_manager", "buyer"],
+        pages: [
+          { id: "supplier-returns", label: "مرتجعات الموردين", href: "/v2/staff/supplier-returns", roles: ["chairman", "purchasing_manager", "buyer"] },
         ],
       },
       {

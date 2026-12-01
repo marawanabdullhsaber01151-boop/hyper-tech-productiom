@@ -1,4 +1,5 @@
 import "../copy/receiving";
+import "../copy/supplierReturns";
 import { useState } from "preact/hooks";
 import { useAct } from "../admin/act";
 import { api } from "../admin/api";
@@ -7,7 +8,7 @@ import { useQuery } from "../api/hooks";
 import { t, type CopyKey } from "../copy";
 import { Button, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, Stat, StatusPill, Textarea, type Column } from "../design/components";
 import { formatDateTime, formatNumber } from "../lib/format";
-import { RECEIVING_PAGE_ROLES } from "./staffRoles";
+import { RECEIVING_PAGE_ROLES, SUPPLIER_RETURN_REQUEST_ROLES } from "./staffRoles";
 import { canInspect, checkDecisions, defaultDecisions, receiptStats, receiptTone, rejectedOf, setAll, type DecisionInput, type Receipt } from "./receivingCore";
 import "./Engineering.css";
 
@@ -19,6 +20,7 @@ const n3 = (v: string | number) => formatNumber(Math.round(Number(v) * 1000) / 1
 export function Receiving() {
   const role = staffUser()?.role ?? "";
   const allowed = (RECEIVING_PAGE_ROLES as readonly string[]).includes(role);
+  const canReturn = (SUPPLIER_RETURN_REQUEST_ROLES as readonly string[]).includes(role);
   const [filter, setFilter] = useState<"pending_inspection" | "all">("pending_inspection");
   const q = useQuery((signal) => (allowed ? api.get<Receipt[]>("/purchases/receipts", { signal }) : Promise.resolve([] as Receipt[])), [allowed]);
   const [open, setOpen] = useState<{ receipt: Receipt; mode: "inspect" | "view" } | null>(null);
@@ -37,7 +39,12 @@ export function Receiving() {
       key: "act", header: t("rcv.col.action"),
       cell: (r) => r.status === "pending_inspection"
         ? (canInspect(role) ? <Button size="sm" onClick={() => setOpen({ receipt: r, mode: "inspect" })}>{t("rcv.inspect")}</Button> : <span class="eng-muted">{t("rcv.waiting")}</span>)
-        : <Button size="sm" variant="secondary" onClick={() => setOpen({ receipt: r, mode: "view" })}>{t("rcv.view")}</Button>,
+        : (
+          <span class="eng-actions">
+            <Button size="sm" variant="secondary" onClick={() => setOpen({ receipt: r, mode: "view" })}>{t("rcv.view")}</Button>
+            {canReturn && (r.status === "accepted" || r.status === "partially_accepted") ? <a href={`/v2/staff/supplier-returns?receipt=${r.id}`}>{t("vr.entry")}</a> : null}
+          </span>
+        ),
     },
   ];
   return (
