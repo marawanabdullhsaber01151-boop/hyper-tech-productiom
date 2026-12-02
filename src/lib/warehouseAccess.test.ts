@@ -36,8 +36,10 @@ describe("نطاق أمين المخزن", () => {
     expect(inScope(s, 5)).toBe(true);
     expect(inScope(s, 4)).toBe(false);
   });
-  it("أمين من غير تعيين: الكل (مايتقفلش لحد ما الإدارة تعيّنه)", () => {
-    expect(scopeFor("storekeeper", [])).toBe("all");
+  it("أمين من غير تعيين: مايشوفش أي مخزن لحد ما يتعيّن له", () => {
+    const s = scopeFor("storekeeper", []);
+    expect(s).toEqual([]);
+    expect(inScope(s, 1)).toBe(false);
   });
   it("باقي الأدوار الكل حتى لو عندها تعيينات", () => {
     expect(scopeFor("warehouse_manager", [1])).toBe("all");

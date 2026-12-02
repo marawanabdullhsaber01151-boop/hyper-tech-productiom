@@ -599,6 +599,29 @@ const DEFS: CheckDef[] = [
   },
 
   {
+    id: "storekeepers_unassigned",
+    group: "stock",
+    title: "أمناء مخازن من غير مخزن معيّن",
+    run: async () => {
+      // قرار W2: الأمين من غير تعيين مايشوفش ولا يتحرك في أي مخزن لحد ما تعيّنه الإدارة
+      const r = await rows<{ name: string }>(sql`
+        SELECT u.full_name AS name FROM system_users u
+        WHERE u.role = 'storekeeper' AND u.status = 'active'
+          AND NOT EXISTS (SELECT 1 FROM warehouse_keepers k WHERE k.user_id = u.id)
+        ORDER BY u.full_name LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل أمناء المخازن معيّنين على مخزن." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "أمين مخزن", two: "أمينين مخزن", few: "أمناء مخازن", many: "أمين مخزن" })} من غير مخزن معيّن، وماحدش منهم هيشوف حاجة.`,
+        action: "ادخل على المخازن وعيّن لكل أمين المخزن بتاعه.",
+        count: r.length,
+        examples: r.map((x) => x.name),
+        href: "/v2/staff/warehouses",
+      };
+    },
+  },
+
+  {
     id: "supplier_returns_stale",
     group: "stock",
     title: "مرتجعات موردين معلّقة من فترة",

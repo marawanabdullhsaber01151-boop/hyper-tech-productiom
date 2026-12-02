@@ -13,7 +13,8 @@ const OWN = ["chairman", "warehouse_manager", "storekeeper"];
 const OLD: Record<string, { href: string; roles: string[]; sub: string }> = {
   inventory: { href: "/v2/staff/stock", roles: OWN, sub: "wh-overview" },
   material: { href: "/v2/staff/stock?cat=raw_material", roles: OWN, sub: "wh-overview" },
-  movements: { href: "/v2/staff/stock?tab=movements", roles: OWN, sub: "wh-overview" },
+  // W2: حركات المخزون بقت صفحة لوحدها، والمدير التنفيذي بيدخلها للتجميع (الإجراء movements.viewAll)
+  movements: { href: "/v2/staff/stock-movements", roles: [...OWN, "executive_manager"], sub: "wh-overview" },
   "purchases-receive": { href: "/v2/staff/purchases", roles: OWN, sub: "wh-raw" },
   "production-requests-warehouse": { href: "/v2/staff/production?tab=requests", roles: OWN, sub: "wh-production" },
   "factory-warehouse-manager": { href: "/v2/staff/production?tab=orders", roles: OWN, sub: "wh-production" },
@@ -65,7 +66,7 @@ describe("W1: دمج قسم المخزن القديم في إدارة المخا
   });
   it("قسم إدارة المخازن بيظهر لأدوار المخازن، والأدوار الجديدة ماتشوفش حاجة زيادة", () => {
     expect(getNavForRole("storekeeper").map((d) => d.id)).toContain("warehouse-mgmt");
-    // المدير التنفيذي ماكانش بيشوف القسم القديم، فمايشوفش صفحاته دلوقتي
-    expect(pagesOf("executive_manager").filter((p) => OLD[p.id]).map((p) => p.id)).toEqual([]);
+    // المدير التنفيذي ماكانش بيشوف القسم القديم؛ وبعد W2 بيشوف حركات المخزون بس (التجميع)
+    expect(pagesOf("executive_manager").filter((p) => OLD[p.id]).map((p) => p.id)).toEqual(["movements"]);
   });
 });

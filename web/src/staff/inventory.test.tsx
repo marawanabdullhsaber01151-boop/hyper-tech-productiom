@@ -52,7 +52,8 @@ describe("المخزون — إدارة أمين المخزن", () => {
     expect(screen.getByText("قيمة المخزون")).toBeTruthy();
     expect(screen.getAllByText("سعر الوحدة").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /صنف جديد/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "الحركات" })).toBeTruthy();
+    // الحركات بقت صفحة لوحدها (W2): الزرار بيودّي لها
+    expect(screen.getByRole("button", { name: "حركات المخزون" })).toBeTruthy();
   });
 
   it("الضغط على صنف بيفتح تفاصيله بأزرار الاستلام والصرف والجرد", async () => {
@@ -120,15 +121,6 @@ describe("المخزون — إدارة أمين المخزن", () => {
     fireEvent.click(screen.getByRole("button", { name: "احفظ" }));
     expect(await screen.findByText("اختار الصنف من القايمة")).toBeTruthy();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
-  });
-
-  it("تبويب الحركات بيعرض الرصيد قبل وبعد", async () => {
-    stub();
-    mount();
-    fireEvent.click(await screen.findByRole("tab", { name: "الحركات" }));
-    expect(await screen.findByText("استلام من مورّد")).toBeTruthy();
-    // الرصيد الحالي ١٠٠ والحركة وارد ٣٠ ← قبل ٧٠ وبعد ١٠٠
-    expect(screen.getAllByText("70").length).toBeGreaterThan(0);
   });
 });
 

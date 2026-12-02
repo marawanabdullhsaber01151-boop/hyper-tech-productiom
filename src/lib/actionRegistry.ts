@@ -26,6 +26,8 @@ export interface ActionDefinition {
   defaultRoles: readonly string[];
 }
 
+const MOVEMENTS_VIEW_ALL = ["chairman", "executive_manager"] as const;
+const MOVEMENTS_REVERSE = ["chairman", "executive_manager", "warehouse_manager"] as const;
 const CONTACTS_WRITE = ["chairman", "sales_manager", "online_seller", "offline_seller", "hr", "hr_manager"] as const;
 const SALES_WRITE = ["chairman", "executive_manager", "sales_manager", "online_seller", "offline_seller", "hr", "hr_manager"] as const;
 const PURCHASES_WRITE = ["chairman", "purchasing_manager", "buyer"] as const;
@@ -63,7 +65,10 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
   { key: "inventory.delete", label: "حذف صنف مخزون", group: "المخزون", defaultRoles: INVENTORY_WRITE },
   { key: "inventory.receivePurchase", label: "استلام بضاعة أمر شراء", group: "المخزون", defaultRoles: INVENTORY_WRITE },
   { key: "movements.create", label: "تسجيل حركة مخزون", group: "المخزون", defaultRoles: MOVEMENTS_WRITE },
-  { key: "movements.delete", label: "حذف حركة مخزون", group: "المخزون", defaultRoles: MOVEMENTS_WRITE },
+  { key: "movements.delete", label: "حذف حركة مخزون (متوقف: بقى العكس بسبب)", group: "المخزون", defaultRoles: MOVEMENTS_WRITE },
+  // W2: التجميع لكل المخازن للإدارة العليا فقط، وتمنحه الإدارة لغيرها من شاشة الصلاحيات (بمدة أو مفتوح)
+  { key: "movements.viewAll", label: "شاشة كل حركات المخزون (كل المخازن)", group: "المخزون", defaultRoles: MOVEMENTS_VIEW_ALL },
+  { key: "movements.reverse", label: "عكس حركة مخزون يدوية بسبب", group: "المخزون", defaultRoles: MOVEMENTS_REVERSE },
 
   // ── وصفات التصنيع (BOM) ── (نفس PERMISSIONS.bom.write الحالية بالظبط)
   { key: "bom.create", label: "إنشاء وصفة تصنيع", group: "وصفات التصنيع", defaultRoles: BOM_WRITE },

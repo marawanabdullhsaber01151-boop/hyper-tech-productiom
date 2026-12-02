@@ -22,10 +22,11 @@ export const canManageWarehouses = (role: string): boolean => (WAREHOUSE_MANAGE_
 
 /**
  * نطاق المخازن: أمين المخزن اللي اتعيّن على مخزن أو أكتر بيشتغل في دول بس.
- * أمين من غير أي تعيين بيشوف الكل (علشان الأمناء الحاليين مايتقفلوش لحد ما الإدارة تعيّنهم). باقي الأدوار الكل.
+ * أمين من غير أي تعيين مايشوفش ولا يتحرك في أي مخزن لحد ما الإدارة تعيّنه (قرار W2؛ least privilege).
+ * باقي الأدوار الكل.
  */
 export function scopeFor(role: string, assigned: readonly number[]): "all" | number[] {
-  if (role === "storekeeper" && assigned.length > 0) return [...assigned];
+  if (role === "storekeeper") return [...assigned];
   return "all";
 }
 

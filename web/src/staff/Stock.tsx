@@ -1,14 +1,15 @@
 import "../copy/inv";
-import { useMemo, useState } from "preact/hooks";
+import "../copy/movements";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { api } from "../admin/api";
+import { navigate } from "../app/router";
 import { useQuery } from "../api/hooks";
 import { t, type CopyKey } from "../copy";
 import { staffUser } from "../admin/session";
-import { Button, DataTable, EmptyState, FilterBar, InlineAlert, Select, Stat, StatusPill, Tabs, type Column } from "../design/components";
+import { Button, DataTable, EmptyState, FilterBar, InlineAlert, Select, Stat, StatusPill, type Column } from "../design/components";
 import { Plus } from "../design/icons";
 import { formatNumber } from "../lib/format";
 import { CountDialog, ItemDrawer, ItemEditor, MovementDialog, type SupplierOpt } from "./StockDialogs";
-import { StockMoves } from "./StockMoves";
 import { canManageStock, stockState, stockValue, totalValue, type StockItem, type StockState } from "./stockCore";
 import { STOCK_ROLES } from "./staffRoles";
 import "./Stock.css";
@@ -41,7 +42,10 @@ type Dialogs = { kind: "in" | "out" | "count" | "edit"; item: StockItem } | { ki
 export function Stock() {
   const manage = canManageStock(staffUser()?.role);
   const params = new URLSearchParams(location.search);
-  const [tab, setTab] = useState(() => (manage && params.get("tab") === "movements" ? "moves" : "items"));
+  // الرابط القديم (?tab=movements) بقى صفحة حركات لوحدها: كل مخزن بحركاته، والتجميع للإدارة
+  useEffect(() => {
+    if (manage && params.get("tab") === "movements") navigate("/staff/stock-movements", { replace: true });
+  }, []);
   const [openId, setOpenId] = useState<number | null>(null);
   const [dlg, setDlg] = useState<Dialogs>(null);
   const list = useQuery((signal) => api.get<StockItem[]>("/inventory", { signal }), []);
@@ -174,15 +178,9 @@ export function Stock() {
         <>
           <div class="inv-bar">
             <Button icon={Plus} onClick={() => setDlg({ kind: "new" })}>{t("inv.new")}</Button>
+            <Button variant="secondary" onClick={() => navigate("/staff/stock-movements")}>{t("mvx.link")}</Button>
           </div>
-          <Tabs
-            value={tab}
-            onChange={setTab}
-            tabs={[
-              { id: "items", label: t("inv.tab.items"), panel: itemsPanel },
-              { id: "moves", label: t("inv.tab.moves"), panel: <StockMoves items={rows} itemId={params.get("item") ?? undefined} onChanged={() => void list.refetch()} /> },
-            ]}
-          />
+          {itemsPanel}
         </>
       ) : (
         itemsPanel

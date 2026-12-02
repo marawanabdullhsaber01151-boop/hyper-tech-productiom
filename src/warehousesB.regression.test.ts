@@ -93,10 +93,10 @@ describe("المشتريات للخامات بس وبمخزن خامات", () =>
 });
 
 describe("الحركة اليدوية", () => {
-  it("الأمين المحدد بيلزمه مخزن في نطاقه، والحذف بيعكس على نفس المخزن", () => {
+  it("الأمين المحدد بيلزمه مخزن في نطاقه، والعكس (بدل الحذف في W2) بيتم على نفس مخزن الحركة", () => {
     expect(movements).toContain("inScope(");
     expect(movements).toContain("warehouseId");
-    expect(movements).toContain("bumpBalance");
+    expect(movements).toContain("warehouseId: m.warehouseId");
   });
 });
 

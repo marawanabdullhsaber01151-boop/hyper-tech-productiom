@@ -1,4 +1,5 @@
 import "../copy/warehouses";
+import "../copy/movements";
 import { useMemo, useState } from "preact/hooks";
 import { api } from "../admin/api";
 import { useAct } from "../admin/act";
@@ -9,6 +10,8 @@ import { Button, Checkbox, ConfirmDialog, DataTable, Dialog, EmptyState, Field, 
 import { Plus } from "../design/icons";
 import { formatNumber } from "../lib/format";
 import { availOf, filterStock, parsePageParams, partsText, stockCounts, stockCsv, whState, type WhItem, type WhKind, type WhStockRow } from "./warehousesCore";
+import { MovementsPanel } from "./MovementsPanel";
+import type { MvAccess } from "./movementsCore";
 import "./Stock.css";
 import "./Warehouses.css";
 
@@ -132,6 +135,7 @@ export function Warehouses() {
     (signal) => (kind ? api.get<StockDto>("/warehouses/stock", { signal, query: { kind: wh === "all" ? kind : undefined, warehouseId: wh === "all" ? undefined : wh, mode: wh === "all" ? mode : "separate" } }) : Promise.resolve(undefined)),
     [kind, wh, mode],
   );
+  const mvAccess = useQuery<MvAccess | undefined>((signal) => (wh === "all" ? Promise.resolve(undefined) : api.get<MvAccess>("/stock-movements/access", { signal }).catch(() => undefined)), [wh]);
   const dto = list.data;
   const mine = useMemo(() => (dto?.items ?? []).filter((w) => w.kind === kind), [dto, kind]);
   const cur = wh === "all" ? undefined : mine.find((w) => w.id === wh);
@@ -262,6 +266,8 @@ export function Warehouses() {
       {cur?.isDefault ? <p class="inv-muted">{t("wh.default.hint")}</p> : null}
       {wh === "all" ? (
         <Tabs value={tab} onChange={setTab} tabs={[{ id: "items", label: t("wh.tab.items"), panel: itemsPanel }, { id: "list", label: t("wh.tab.list"), panel: listPanel }]} />
+      ) : mvAccess.data?.canView && cur ? (
+        <Tabs value={tab} onChange={setTab} tabs={[{ id: "items", label: t("wh.tab.items"), panel: itemsPanel }, { id: "moves", label: t("mvx.tab"), panel: <MovementsPanel key={cur.id} warehouseId={cur.id} canReverse={mvAccess.data.canReverse} /> }]} />
       ) : (
         itemsPanel
       )}

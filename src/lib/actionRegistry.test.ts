@@ -78,8 +78,9 @@ describe("actionRegistry — تطابق الأدوار الافتراضية مع
 
   it("مجموعة المخزون: إجراءات movements.* مطابقة لـ PERMISSIONS.movements.write", () => {
     const expected = [...PERMISSIONS.movements.write].sort();
-    const movementActions = ACTION_REGISTRY.filter((a) =>
-      a.key.startsWith("movements."),
+    // viewAll وreverse (W2) أدوارهم مقصودة وأضيق من write، ومتفحوصة في اختبار W2 لوحدها
+    const movementActions = ACTION_REGISTRY.filter(
+      (a) => a.key.startsWith("movements.") && a.key !== "movements.viewAll" && a.key !== "movements.reverse",
     );
     expect(movementActions.length).toBeGreaterThan(0);
     for (const action of movementActions) {

@@ -35,6 +35,7 @@ import type { warehousesCopy } from "./warehouses";
 import type { costingCopy } from "./costing";
 import type { salesReturnsCopy } from "./salesReturns";
 import type { supplierReturnsCopy } from "./supplierReturns";
+import type { movementsCopy } from "./movements";
 import type { activityCopy } from "./activity";
 import type { approvalsCopy } from "./approvals";
 import type { approvalsAdminCopy } from "./approvalsAdmin";
@@ -177,5 +178,5 @@ export const ar = {
 } as const satisfies Record<string, Msg>;
 
 /** مفاتيح الحزمة الرئيسية + نصوص الصفحات المتحمّلة بالكسل (registry.ts). النوع بس، من غير ما الملفات دي تدخل الحزمة. */
-export type LazyCopy = typeof salesCopy & typeof purchasesCopy & typeof contactsCopy & typeof operationsCopy & typeof productionCopy & typeof engineeringCopy & typeof invCopy & typeof planningCopy & typeof foundationCopy & typeof receivingCopy & typeof activityCopy & typeof approvalsCopy & typeof approvalsAdminCopy & typeof settingsCopy & typeof reportsCopy & typeof quotesCopy & typeof viewAsCopy & typeof ledgerCopy & typeof guideCopy & typeof guide2Copy & typeof guide3Copy & typeof guide4Copy & typeof guide5Copy & typeof guide6Copy & typeof guide7Copy & typeof portalGuideCopy & typeof transfersCopy & typeof balancesCopy & typeof periodsCopy & typeof eInvoiceCopy & typeof warehousesCopy & typeof costingCopy & typeof salesReturnsCopy & typeof supplierReturnsCopy;
+export type LazyCopy = typeof salesCopy & typeof purchasesCopy & typeof contactsCopy & typeof operationsCopy & typeof productionCopy & typeof engineeringCopy & typeof invCopy & typeof planningCopy & typeof foundationCopy & typeof receivingCopy & typeof activityCopy & typeof approvalsCopy & typeof approvalsAdminCopy & typeof settingsCopy & typeof reportsCopy & typeof quotesCopy & typeof viewAsCopy & typeof ledgerCopy & typeof guideCopy & typeof guide2Copy & typeof guide3Copy & typeof guide4Copy & typeof guide5Copy & typeof guide6Copy & typeof guide7Copy & typeof portalGuideCopy & typeof transfersCopy & typeof balancesCopy & typeof periodsCopy & typeof eInvoiceCopy & typeof warehousesCopy & typeof costingCopy & typeof salesReturnsCopy & typeof supplierReturnsCopy & typeof movementsCopy;
 export type CopyKey = keyof typeof ar | keyof LazyCopy;

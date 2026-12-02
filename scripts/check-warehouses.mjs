@@ -243,6 +243,20 @@ try {
     check("إشعار المدين محمي من التعديل والحذف (trigger)", dnTrg.length === 1);
   }
 
+  // ───── هجرة 0117: العكس بدل الحذف ─────
+  const { rows: ix } = await c.query(`SELECT indexname FROM pg_indexes WHERE indexname IN ('stock_movements_reversal_uniq','stock_movements_item_wh_idx')`);
+  check("فهارس العكس والرصيد موجودة (هجرة 0117)", ix.length === 2, "شغّل npm run db:migrate");
+  if (ix.length === 2) {
+    const mv = (await c.query(`SELECT id, inventory_item_id AS iid, warehouse_id AS wid FROM stock_movements WHERE warehouse_id IS NOT NULL AND coalesce(reference_type, '') <> 'reversal' ORDER BY id DESC LIMIT 1`)).rows[0];
+    if (!mv) {
+      check("اختبار منع العكس المزدوج (محتاج حركة؛ مفيش دلوقتي)", true);
+    } else {
+      const rev = `INSERT INTO stock_movements (inventory_item_id, warehouse_id, movement_type, qty, reference_type, reference_id, notes) VALUES ($1, $2, 'in', 0.001, 'reversal', $3, '__CHK_REV__')`;
+      await c.query(rev, [mv.iid, mv.wid, mv.id]);
+      await expectFail(c, "عكس نفس الحركة مرتين مرفوض", rev, [mv.iid, mv.wid, mv.id], "stock_movements_reversal_uniq");
+    }
+  }
+
   // السلامة الشاملة على بيانات الإنتاج الحقيقية (قراءة بس)
   const { rows: bad } = await c.query(`
     SELECT i.id FROM inventory_items i

@@ -232,11 +232,11 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
         // المخزون العام (كان قسم «المخزن» القديم، اتدمج هنا في W1 من غير ما أي رابط أو صلاحية تتغير).
         id: "wh-overview",
         label: "المخزون",
-        roles: ["chairman", "warehouse_manager", "storekeeper"],
+        roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"],
         pages: [
           { id: "inventory", label: "المخزن", href: "/v2/staff/stock", roles: ["chairman", "warehouse_manager", "storekeeper"] },
           { id: "material", label: "المواد الخام", href: "/v2/staff/stock?cat=raw_material", roles: ["chairman", "warehouse_manager", "storekeeper"] },
-          { id: "movements", label: "حركات المخزون", href: "/v2/staff/stock?tab=movements", roles: ["chairman", "warehouse_manager", "storekeeper"] },
+          { id: "movements", label: "حركات المخزون", href: "/v2/staff/stock-movements", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"] },
           { id: "reports", label: "تقرير المخزون", href: "/v2/staff/reports", roles: ["warehouse_manager"] },
         ],
       },

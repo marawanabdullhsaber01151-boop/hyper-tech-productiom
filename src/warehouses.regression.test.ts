@@ -120,9 +120,11 @@ describe("مسارات حركة المخزون كلها بتعدّي من stock.
     const users = srcFiles.filter((f) => /insert\(stockMovementsTable\)|INSERT INTO stock_movements/.test(read(f)));
     expect(users).toEqual(["src/lib/stock.ts"]);
   });
-  it("حذف الحركة بيعكس الأثر على مخزن الحركة نفسها (مش على الإجمالي)", () => {
+  it("عكس الحركة (بدل الحذف في W2) بيمشي على مخزن الحركة نفسها من خلال applyStockMovement بس", () => {
     const mv = read("src/routes/movements.ts");
-    expect(mv).toContain("bumpBalance(tx, item.id, whId");
+    expect(mv).toContain("warehouseId: m.warehouseId");
+    expect(mv).toContain("applyStockMovement(tx");
+    expect(mv).not.toContain("bumpBalance");
     expect(mv).not.toMatch(/update\(inventoryItemsTable\)/);
   });
   it("stock.ts: قفل الصنف قبل قراءة الأرصدة، والتوزيع من الدوال النقية، والحركة بتتسجل بمخزنها", () => {
