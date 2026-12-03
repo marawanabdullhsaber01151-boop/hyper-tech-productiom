@@ -11,6 +11,7 @@ import { outboxHealth } from "./outboxCore";
 import { TRANSFER_STUCK_HOURS } from "./transferCore";
 import { RETURN_STALE_DAYS } from "./salesReturnCore";
 import { RTV_STALE_DAYS } from "./supplierReturnCore";
+import { OPS_TRANSFER_STALE_DAYS } from "./productionSourceCore";
 import { COUNT_STALE_DAYS } from "./stockCountCore";
 import { drainOutbox } from "./outbox";
 import { configHint, suggestAction, summarizeDead, summarizeFailures, type DeadRow, type FailureRow } from "./deliveryDiagnosis";
@@ -598,6 +599,53 @@ const DEFS: CheckDef[] = [
     },
   },
 
+  {
+    id: "ops_transfers_stale",
+    group: "stock",
+    title: "تحويلات خامات التشغيل مستنية الاستلام من فترة",
+    run: async () => {
+      // W5: خامات اتجهزت للإنتاج ولسه ماتستلمتش، يعني الأمر واقف أو الرصيد معلّق
+      const r = await rows<{ id: number; days: number }>(sql`
+        SELECT id, floor(extract(epoch FROM (now() - prepared_at)) / 86400)::int AS days
+        FROM operation_transfers
+        WHERE status = 'pending' AND direction IN ('warehouse_to_operations', 'operations_to_warehouse')
+          AND prepared_at < now() - make_interval(days => ${OPS_TRANSFER_STALE_DAYS})
+        ORDER BY prepared_at LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "مفيش تحويل خامات للتشغيل متأخر في الاستلام." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "تحويل", two: "تحويلين", few: "تحويلات", many: "تحويل" })} خامات للتشغيل مستني الاستلام من أكتر من ${OPS_TRANSFER_STALE_DAYS} يوم.`,
+        action: "افتح التحويلات في التشغيل واستلمها، أو راجع ليه الأمر واقف.",
+        count: r.length,
+        examples: r.map((x) => `تحويل رقم ${x.id}: من ${x.days} يوم`),
+        href: "/v2/staff/operations",
+      };
+    },
+  },
+  {
+    id: "ops_transfer_wrong_source",
+    group: "stock",
+    title: "تحويل خامات مخزنه مش من نوع مصدر الصنف",
+    run: async () => {
+      // قرار Q1=أ: الخامة من مخزن الخامات، والمنتج الوسيط من تحت التشغيل
+      const r = await rows<{ id: number; name: string | null; kind: string }>(sql`
+        SELECT t.id, i.name, w.kind
+        FROM operation_transfers t
+        JOIN warehouses w ON w.id = t.warehouse_id
+        LEFT JOIN inventory_items i ON i.id = t.inventory_item_id
+        WHERE w.kind <> CASE coalesce(i.category, 'raw_material') WHEN 'wip' THEN 'wip' WHEN 'finished_good' THEN 'finished' ELSE 'raw' END
+        ORDER BY t.id DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل تحويلات الخامات من مخزن بنوع مصدر صنفها." };
+      return {
+        status: "bad",
+        message: `${countWord(r.length, { one: "تحويل", two: "تحويلين", few: "تحويلات", many: "تحويل" })} مخزنه مش من نوع مصدر الصنف.`,
+        action: "بلّغ المهندس يراجع التحويلات دي قبل ما تكمل.",
+        count: r.length,
+        examples: r.map((x) => `تحويل ${x.id}: ${x.name ?? "—"} (مخزن ${x.kind})`),
+        href: "/v2/staff/operations",
+      };
+    },
+  },
   {
     id: "storekeepers_unassigned",
     group: "stock",

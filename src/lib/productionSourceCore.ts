@@ -51,3 +51,6 @@ export const SOURCE_MESSAGES: Record<SourceProblem, string> = {
   notEnough: "رصيد المخزن المختار لا يغطي الكمية",
   noSingleCover: "مفيش مخزن واحد يغطي الكمية؛ حوّل بين المخازن أولًا أو قلّل الكمية",
 };
+
+/** تحويل خامات تشغيل مستني الاستلام أكتر من كده بيظهر في صحة النظام. */
+export const OPS_TRANSFER_STALE_DAYS = 2;

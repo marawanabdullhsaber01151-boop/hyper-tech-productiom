@@ -80,7 +80,7 @@ export const guide3Copy = {
   "guide.sc.porders.b.receive.l": "استلام وتوزيع",
   "guide.sc.porders.b.receive.e": "العمليات بتستلم الأمر وتوزّعه، وبتحدد تاريخ بداية الإنتاج.",
   "guide.sc.porders.b.decide.l": "قرار الخامات",
-  "guide.sc.porders.b.decide.e": "قرار الخامات: المخزن بيعتمد كامل أو جزئي على قد المتاح، أو يرفض.",
+  "guide.sc.porders.b.decide.e": "قرار الخامات: المخزن بيعتمد كامل أو جزئي على قد المتاح، أو يرفض. لكل خامة بتختار مخزن الصرف من المخازن اللي فيها رصيد (الافتراضي مقترح)، والمنتج الوسيط بيتصرف من تحت التشغيل.",
   "guide.sc.porders.b.dispatch.l": "إرسال للتنفيذ",
   "guide.sc.porders.b.dispatch.e": "بتبعت الأمر للتنفيذ بعد ما الخامات تتوفر.",
   "guide.sc.porders.b.advance.l": "نقل للمرحلة التالية",
