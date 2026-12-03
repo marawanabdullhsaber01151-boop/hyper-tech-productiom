@@ -73,6 +73,7 @@ export const operationTransfersTable = pgTable(
     workflowOrderId: integer("workflow_order_id").notNull(),
     direction: text("direction").notNull(), // warehouse_to_operations | operations_to_production | production_to_operations | operations_to_warehouse
     inventoryItemId: integer("inventory_item_id"),
+    warehouseId: integer("warehouse_id"),
     quantity: numeric("quantity", { precision: 14, scale: 3 }).notNull(),
     status: text("status").notNull().default("pending"),
     idempotencyKey: text("idempotency_key").notNull().unique(),
@@ -115,6 +116,7 @@ export const operationTransferSchema = z.object({
     "operations_to_warehouse",
   ]),
   inventoryItemId: z.number().int().positive().optional().nullable(),
+  warehouseId: z.number().int().positive().optional().nullable(),
   quantity: z.string().regex(/^\d+(\.\d{1,3})?$/),
   idempotencyKey: z.string().min(8).max(150),
   notes: z.string().max(500).optional().nullable(),

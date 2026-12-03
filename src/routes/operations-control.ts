@@ -19,6 +19,10 @@ import {
 } from "../db/schema";
 import { requireAuth, requirePermission, requireRole } from "../middleware/auth";
 import { applyStockMovement } from "../lib/stock";
+import { warehousesTable } from "../db/schema";
+import { inScope } from "../lib/warehouseAccess";
+import { warehouseScopeOf } from "../lib/warehouseScope";
+import { defaultRawWarehouse } from "../lib/productionSources";
 import { writeAuditEvent } from "../lib/governance";
 import {
   canDispatchPlan,
@@ -380,6 +384,8 @@ router.get("/operations-control/transfers",
         direction: operationTransfersTable.direction,
         inventoryItemId: operationTransfersTable.inventoryItemId,
         itemName: inventoryItemsTable.name,
+        warehouseId: operationTransfersTable.warehouseId,
+        warehouseName: warehousesTable.name,
         quantity: operationTransfersTable.quantity,
         status: operationTransfersTable.status,
         notes: operationTransfersTable.notes,
@@ -389,6 +395,7 @@ router.get("/operations-control/transfers",
         .from(operationTransfersTable)
         .leftJoin(productionWorkflowOrdersTable, eq(productionWorkflowOrdersTable.id, operationTransfersTable.workflowOrderId))
         .leftJoin(inventoryItemsTable, eq(inventoryItemsTable.id, operationTransfersTable.inventoryItemId))
+        .leftJoin(warehousesTable, eq(warehousesTable.id, operationTransfersTable.warehouseId))
         .where(status ? eq(operationTransfersTable.status, status) : undefined)
         .orderBy(desc(operationTransfersTable.preparedAt))
         .limit(200);
@@ -397,6 +404,15 @@ router.get("/operations-control/transfers",
   },
 );
 
+/** المخزن لازم يكون مخزن خامات نشط وفي نطاق المستخدم. بيرجّع نص المشكلة أو null. */
+async function rawWarehouseProblem(warehouseId: number, role: string, userId: number): Promise<string | null> {
+  const [w] = await db.select({ kind: warehousesTable.kind, active: warehousesTable.active }).from(warehousesTable).where(eq(warehousesTable.id, warehouseId)).limit(1);
+  if (!w) return "المخزن غير موجود";
+  if (w.kind !== "raw" || !w.active) return "لازم يكون مخزن خامات نشط";
+  if (!inScope(await warehouseScopeOf(role, userId), warehouseId)) return "المخزن خارج المخازن المسموحة لك";
+  return null;
+}
+
 router.post("/operations-control/transfers",
   requireAuth, requireRole(...INTERNAL_ROLES),
   async (req, res, next) => {
@@ -404,6 +420,10 @@ router.post("/operations-control/transfers",
       const data = operationTransferSchema.parse(req.body);
       if (!TRANSFER_CREATORS[data.direction as TransferDirection].includes(req.user!.role)) {
         res.status(403).json({ error: { message: "هذا الانتقال لا يبدأه دورك" } }); return;
+      }
+      if (data.warehouseId) {
+        const problem = await rawWarehouseProblem(data.warehouseId, req.user!.role, req.user!.userId);
+        if (problem) { res.status(400).json({ error: { code: "warehouse_invalid", message: problem } }); return; }
       }
       const [transfer] = await db.insert(operationTransfersTable).values({
         ...data, quantity: data.quantity, preparedBy: req.user!.userId,
@@ -424,9 +444,22 @@ router.patch("/operations-control/transfers/:id/receive",
       if (!(TRANSFER_RECEIVERS[transfer.direction as TransferDirection] ?? []).includes(req.user!.role)) {
         res.status(403).json({ error: { message: "هذا الانتقال لا يستلمه دورك" } }); return;
       }
+      // W3: المخزن اللي بيتحرك عليه الاستلام. الصرف بيستخدم مخزن التحويل (الصفوف القديمة من غير مخزن بتفضل على السلوك القديم).
+      // الرجوع للمخزن بياخد المخزن من الطلب، وإلا من التحويل، وإلا مخزن الخامات الافتراضي، وإلا بيطلب اختيار.
+      const bodyWh = z.object({ warehouseId: z.number().int().positive().optional() }).safeParse(req.body ?? {});
+      if (!bodyWh.success) { res.status(400).json({ error: { message: "المخزن غير صالح" } }); return; }
+      let moveWarehouse: number | null = transfer.warehouseId ?? null;
+      if (stockEffectOf(transfer.direction) === "in" && transfer.inventoryItemId) {
+        moveWarehouse = bodyWh.data.warehouseId ?? moveWarehouse ?? (await defaultRawWarehouse());
+        if (!moveWarehouse) { res.status(400).json({ error: { code: "warehouse_required", message: "اختار المخزن اللي هترجّع له الخامة" } }); return; }
+      }
+      if (moveWarehouse && stockEffectOf(transfer.direction)) {
+        const problem = await rawWarehouseProblem(moveWarehouse, req.user!.role, req.user!.userId);
+        if (problem) { res.status(400).json({ error: { code: "warehouse_invalid", message: problem } }); return; }
+      }
        const updated = await db.transaction(async (tx) => {
          const [received] = await tx.update(operationTransfersTable).set({
-           status: "received", receivedBy: req.user!.userId, receivedAt: new Date(),
+           status: "received", receivedBy: req.user!.userId, receivedAt: new Date(), warehouseId: moveWarehouse,
          }).where(and(eq(operationTransfersTable.id, id), eq(operationTransfersTable.status, "pending"))).returning();
          if (!received) return undefined;
          const effect = stockEffectOf(received.direction);
@@ -448,6 +481,7 @@ router.patch("/operations-control/transfers/:id/receive",
            }
            await applyStockMovement(tx, {
              inventoryItemId: received.inventoryItemId, movementType: effect,
+             warehouseId: received.warehouseId ?? undefined,
              qty: received.quantity, referenceType: "production",
              referenceId: received.workflowOrderId,
              notes: `${effect === "out" ? "خصم بعد استلام" : "إضافة بعد استلام"} تحويل تشغيلي #${received.id}`,

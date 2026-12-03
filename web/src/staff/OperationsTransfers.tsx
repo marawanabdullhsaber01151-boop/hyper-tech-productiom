@@ -8,6 +8,7 @@ import { t, type CopyKey } from "../copy";
 import { Button, ConfirmDialog, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, StatusPill, Textarea, type Column } from "../design/components";
 import { Check, Plus } from "../design/icons";
 import { formatNumber, formatRelative } from "../lib/format";
+import { WarehousePick } from "./WarehousePick";
 import { QUANTITY_RE, canReceiveTransfer, creatableDirections, newIdempotencyKey, stockNote, type TransferDirection } from "./transferRules";
 
 interface TransferRow {
@@ -17,6 +18,8 @@ interface TransferRow {
   productName: string | null;
   direction: string;
   itemName: string | null;
+  warehouseId: number | null;
+  warehouseName: string | null;
   quantity: string;
   status: string;
   notes: string | null;
@@ -36,6 +39,7 @@ export function OperationsTransfers({ onChanged }: { onChanged: () => void }) {
   const [status, setStatus] = useState("pending");
   const [target, setTarget] = useState<TransferRow | null>(null);
   const [creating, setCreating] = useState(false);
+  const [returnWh, setReturnWh] = useState("");
   const list = useQuery((signal) => api.get<TransferRow[]>("/operations-control/transfers", { signal, query: status ? { status } : {} }), [status]);
   const rows = Array.isArray(list.data) ? list.data : [];
   const directions = creatableDirections(role);
@@ -44,10 +48,12 @@ export function OperationsTransfers({ onChanged }: { onChanged: () => void }) {
     if (!target) return;
     const row = target;
     const ok = await act.run(async () => {
-      await api.patch<unknown>(`/operations-control/transfers/${row.id}/receive`, {});
+      const wh = row.direction === "operations_to_warehouse" && returnWh ? Number(returnWh) : undefined;
+      await api.patch<unknown>(`/operations-control/transfers/${row.id}/receive`, wh ? { warehouseId: wh } : {});
       return true;
     }, t("opc.tr.received", { no: String(row.id) }));
     setTarget(null);
+    setReturnWh("");
     if (ok) {
       await list.refetch();
       onChanged();
@@ -58,6 +64,7 @@ export function OperationsTransfers({ onChanged }: { onChanged: () => void }) {
     { key: "dir", header: t("opc.tr.col.dir"), cell: (r) => <strong>{dirLabel(r.direction)}</strong>, mobile: "title" },
     { key: "order", header: t("opc.col.order"), cell: (r) => r.orderNumber ?? "—" },
     { key: "item", header: t("opc.col.material"), cell: (r) => r.itemName ?? "—", mobile: "hide" },
+    { key: "wh", header: t("opc.tr.col.wh"), cell: (r) => r.warehouseName ?? "—", mobile: "hide" },
     { key: "qty", header: t("opc.col.qty"), cell: (r) => formatNumber(Number(r.quantity)), numeric: true },
     { key: "age", header: t("opc.tr.col.when"), cell: (r) => formatRelative(r.preparedAt), mobile: "hide" },
     {
@@ -93,14 +100,28 @@ export function OperationsTransfers({ onChanged }: { onChanged: () => void }) {
       {list.error ? <InlineAlert tone="danger" title={t("opc.err")} action={<Button size="sm" variant="secondary" onClick={() => void list.refetch()}>{t("common.retry")}</Button>}>{list.error.message}</InlineAlert> : null}
       <DataTable columns={columns} rows={rows} rowKey={(r) => r.id} caption={t("opc.tr.caption")} loading={list.loading} empty={<EmptyState title={t("opc.tr.empty")} compact />} />
       <ConfirmDialog
-        open={target !== null}
+        open={target !== null && target.direction !== "operations_to_warehouse"}
         onClose={() => setTarget(null)}
         onConfirm={() => void receive()}
         title={t("opc.tr.confirmTitle")}
-        description={target ? `${dirLabel(target.direction)} | ${formatNumber(Number(target.quantity))} ${target.itemName ?? ""} | ${t(`opc.tr.stock.${stockNote(target.direction)}` as CopyKey)}` : undefined}
+        description={target ? `${dirLabel(target.direction)} | ${formatNumber(Number(target.quantity))} ${target.itemName ?? ""}${target.warehouseName ? ` | ${target.warehouseName}` : ""} | ${t(`opc.tr.stock.${stockNote(target.direction)}` as CopyKey)}` : undefined}
         confirmLabel={t("opc.tr.receive")}
         loading={act.busy}
       />
+      {target && target.direction === "operations_to_warehouse" ? (
+        <Dialog
+          open
+          onClose={() => { setTarget(null); setReturnWh(""); }}
+          title={t("opc.tr.confirmTitle")}
+          footer={<><Button variant="ghost" onClick={() => { setTarget(null); setReturnWh(""); }}>{t("common.cancel")}</Button><Button loading={act.busy} onClick={() => void receive()}>{t("opc.tr.receive")}</Button></>}
+        >
+          <div class="opc-form">
+            <p>{`${formatNumber(Number(target.quantity))} ${target.itemName ?? ""}`}</p>
+            <WarehousePick kind="raw" value={returnWh} onChange={setReturnWh} label={t("opc.tr.returnTo")} hint={t("opc.tr.returnHint")} />
+            <InlineAlert tone="info">{t(`opc.tr.stock.${stockNote(target.direction)}` as CopyKey)}</InlineAlert>
+          </div>
+        </Dialog>
+      ) : null}
       {creating ? (
         <NewTransferDialog
           directions={directions}

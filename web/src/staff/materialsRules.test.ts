@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MATERIALS_DECIDE_ROLES, PREPARE_ONLY_ROLES, decisionBody, defaultMode, defaultQty, materialsError, shortageOf, type CheckedMaterial } from "./materialsRules";
+import { MATERIALS_DECIDE_ROLES, PREPARE_ONLY_ROLES, chosenSource, decisionBody, defaultMode, defaultQty, materialsError, shortageOf, sourceError, sourcesOf, type CheckedMaterial } from "./materialsRules";
 
 const cu: CheckedMaterial = { inventoryItemId: 1, materialName: "نحاس", requestedQty: "10.000", availableQty: "20.000", unit: "كجم", sufficient: true };
 const pl: CheckedMaterial = { inventoryItemId: 2, materialName: "بلاستيك", requestedQty: "5.000", availableQty: "3.000", unit: "كجم", sufficient: false };
@@ -48,5 +48,31 @@ describe("قواعد قرار الخامات", () => {
     expect(MATERIALS_DECIDE_ROLES).toContain("storekeeper");
     expect(MATERIALS_DECIDE_ROLES).not.toContain("production_manager");
     expect(PREPARE_ONLY_ROLES).toEqual(["warehouse_manager", "storekeeper"]);
+  });
+});
+
+describe("مخزن المصدر (W3)", () => {
+  const wm = (over: Partial<CheckedMaterial> = {}): CheckedMaterial => ({ inventoryItemId: 1, materialName: "نحاس", requestedQty: "10.000", availableQty: "20.000", unit: "كجم", sufficient: true, warehouses: [{ warehouseId: 7, name: "خام 1", isDefault: true, qty: "20.000" }], suggestedWarehouseId: 7, ...over });
+  it("المقترح بيتبعت ما لم يُختر غيره", () => {
+    expect(chosenSource(wm(), {})).toBe(7);
+    expect(chosenSource(wm(), { 1: 9 })).toBe(9);
+    expect(sourcesOf("approve", [wm()], {}, {})).toEqual({ 1: 7 });
+    expect(decisionBody({ mode: "approve", comment: "", list: [wm()], qtys: {}, sources: { 1: 7 } })).toEqual({ action: "approve", comment: undefined, sources: [{ inventoryItemId: 1, warehouseId: 7 }] });
+  });
+  it("الرفض مفيهوش مصادر، والجزئي بكمية صفر بيتجاهل الخامة", () => {
+    expect(sourcesOf("reject", [wm()], {}, {})).toEqual({});
+    expect(sourcesOf("partial", [wm()], { 1: "0" }, {})).toEqual({});
+  });
+  it("أدوار التجهيز لازم مخزن لكل خامة؛ مدير التشغيل يكمل بالتوزيع القديم", () => {
+    const none = wm({ suggestedWarehouseId: null });
+    expect(sourceError({ mode: "approve", list: [none], qtys: {}, chosen: {}, prepareOnly: true }).code).toBe("noSource");
+    expect(sourceError({ mode: "approve", list: [none], qtys: {}, chosen: {}, prepareOnly: false }).code).toBeNull();
+  });
+  it("رصيد المخزن المختار لازم يغطي الكمية", () => {
+    expect(sourceError({ mode: "approve", list: [wm({ requestedQty: "30.000" })], qtys: {}, chosen: { 1: 7 }, prepareOnly: true }).code).toBe("sourceShort");
+  });
+  it("سيرفر قديم من غير مخازن: مفيش أخطاء", () => {
+    const old = wm(); delete old.warehouses;
+    expect(sourceError({ mode: "approve", list: [old], qtys: {}, chosen: {}, prepareOnly: true }).code).toBeNull();
   });
 });

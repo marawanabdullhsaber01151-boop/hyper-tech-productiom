@@ -317,6 +317,8 @@ export const warehouseWorkflowActionSchema = z.object({
       }),
     )
     .optional(),
+  // مخزن المصدر لكل خامة (اختياري): من غيره السيرفر بيختار مخزن واحد يغطي الكمية.
+  sources: z.array(z.object({ inventoryItemId: z.number().int().positive(), warehouseId: z.number().int().positive() })).max(200).optional(),
 });
 
 export const assignTeamSchema = z.object({

@@ -11,6 +11,7 @@
 
 import { ACCESS } from "../lib/accessRegistry";
 import { QUALITY_DECIDE_ROLES, checkQualityDone } from "../lib/productionQualityCore";
+import { z } from "zod";
 import { Router, Request, Response, NextFunction } from "express";
 import { eq, desc, sql, and, inArray } from "drizzle-orm";
 import { db } from "../db";
@@ -44,6 +45,10 @@ import { computeRequiredMaterialsForOrder } from "../lib/materials";
 import { PERMISSIONS } from "../lib/permissions";
 import { assertProductionTransition } from "../domain/production-status";
 import { checkMaterialsDecision } from "../lib/warehouseDecisionCore";
+import { SOURCE_MESSAGES, pickSource, suggestSource, visibleCandidates } from "../lib/productionSourceCore";
+import { rawCandidates } from "../lib/productionSources";
+import { warehouseScopeOf } from "../lib/warehouseScope";
+import { inScope } from "../lib/warehouseAccess";
 import { ORDER_CREATE_ROLES, checkOrderCreate } from "../lib/orderIntakeCore";
 import {
   buildProductionOrderSnapshot,
@@ -958,7 +963,18 @@ router.get(
         Number(existing.qty),
       );
       const allSufficient = materials.every((m) => m.sufficient);
-      res.json({ materials, allSufficient });
+      // W3: لكل خامة المخازن اللي فيها رصيد (في نطاق المستخدم) والمخزن المقترح (الافتراضي أولًا).
+      const scope = await warehouseScopeOf(user.role, user.userId);
+      const cands = await rawCandidates(materials.map((m) => m.inventoryItemId));
+      const withWarehouses = materials.map((m) => {
+        const visible = visibleCandidates(cands.get(m.inventoryItemId) ?? [], scope);
+        return {
+          ...m,
+          warehouses: visible.map((w) => ({ warehouseId: w.warehouseId, name: w.name, isDefault: w.isDefault, qty: w.qty })),
+          suggestedWarehouseId: suggestSource(m.requestedQty, visible),
+        };
+      });
+      res.json({ materials: withWarehouses, allSufficient });
     } catch (err) {
       next(err);
     }
@@ -1058,6 +1074,37 @@ router.patch(
               "materials_partial"
             : "materials_approved",
           );
+          // W3: مخزن المصدر لكل خامة (صريح أو مقترح تلقائيًا) داخل نطاق المستخدم، قبل ما نسجّل أي تحويل.
+          const sourceByItem = new Map<number, number>();
+          {
+            const scope = await warehouseScopeOf(user.role, user.userId);
+            const wanted = ((existing.requestedMaterials as any[]) || [])
+              .filter((m) => m.inventoryItemId)
+              .map((m) => ({
+                itemId: m.inventoryItemId as number,
+                name: String(m.materialName ?? ""),
+                qty: String(
+                  data.action === "partial" ?
+                    (data.materialDecisions?.find((d) => d.inventoryItemId === m.inventoryItemId)?.approvedQty ?? "0")
+                  : m.requestedQty,
+                ),
+              }))
+              .filter((m) => Number(m.qty) > 0);
+            const cands = await rawCandidates(wanted.map((m) => m.itemId));
+            for (const w of wanted) {
+              const pick = pickSource({
+                qty: w.qty,
+                candidates: cands.get(w.itemId) ?? [],
+                scope,
+                chosen: data.sources?.find((x) => x.inventoryItemId === w.itemId)?.warehouseId ?? null,
+              });
+              if (!pick.ok) {
+                res.status(400).json({ error: { code: `source_${pick.code}`, message: `${SOURCE_MESSAGES[pick.code]}: ${w.name}` } });
+                return;
+              }
+              sourceByItem.set(w.itemId, pick.warehouseId);
+            }
+          }
           const transfers = await db.transaction(async (tx) => {
             const locked = await lockWorkflowOrder(tx, id);
             if (!locked)
@@ -1087,6 +1134,7 @@ router.patch(
                   workflowOrderId: id,
                   direction: "warehouse_to_operations",
                   inventoryItemId: item.inventoryItemId,
+                  warehouseId: sourceByItem.get(item.inventoryItemId) ?? null,
                   quantity: String(qty),
                   idempotencyKey: `warehouse-${id}-${item.inventoryItemId}`,
                   preparedBy: user.userId,
@@ -1156,6 +1204,24 @@ router.patch(
           : "materials_partial";
         assertProductionTransition(existing.workflowStatus, newStatus);
         const deductionResults: string[] = [];
+        // W3: مصدر صريح لكل خامة لو اتبعت؛ من غيره الصرف القديم (الافتراضي أولًا).
+        const explicitSource = new Map<number, number>();
+        if (data.sources?.length) {
+          const scope = await warehouseScopeOf(user.role, user.userId);
+          const cands = await rawCandidates(data.sources.map((x) => x.inventoryItemId));
+          for (const src of data.sources) {
+            const mat = ((existing.requestedMaterials as any[]) || []).find((m) => m.inventoryItemId === src.inventoryItemId);
+            const dec = data.materialDecisions?.find((d) => d.inventoryItemId === src.inventoryItemId);
+            const qty = String(data.action === "partial" ? (dec?.approvedQty ?? "0") : (mat?.requestedQty ?? "0"));
+            if (!mat || Number(qty) <= 0) continue;
+            const pick = pickSource({ qty, candidates: cands.get(src.inventoryItemId) ?? [], scope, chosen: src.warehouseId });
+            if (!pick.ok) {
+              res.status(400).json({ error: { code: `source_${pick.code}`, message: `${SOURCE_MESSAGES[pick.code]}: ${String(mat.materialName ?? "")}` } });
+              return;
+            }
+            explicitSource.set(src.inventoryItemId, pick.warehouseId);
+          }
+        }
 
         const updated = await db.transaction(async (tx) => {
           const locked = await lockWorkflowOrder(tx, id);
@@ -1188,6 +1254,7 @@ router.patch(
                 await applyStockMovement(tx, {
                   inventoryItemId: inventoryId,
                   movementType: "out",
+                  warehouseId: explicitSource.get(inventoryId),
                   qty: String(qty),
                   referenceType: "production",
                   referenceId: id,
@@ -1210,6 +1277,7 @@ router.patch(
               await applyStockMovement(tx, {
                 inventoryItemId: inventoryId,
                 movementType: "out",
+                warehouseId: explicitSource.get(inventoryId),
                 qty: String(qty),
                 referenceType: "production",
                 referenceId: id,
@@ -1999,6 +2067,17 @@ router.patch(
       const id = parseIdParam(req.params.id, res);
       if (id === null) return;
       const user = req.user!;
+      // W3: مخزن استلام المنتج التام (اختياري). من غيره المخزن الافتراضي زي الأول.
+      const body = z.object({ warehouseId: z.number().int().positive().optional() }).safeParse(req.body ?? {});
+      if (!body.success) {
+        res.status(400).json({ error: { message: "المخزن غير صالح" } });
+        return;
+      }
+      const finishedWarehouseId = body.data.warehouseId;
+      if (finishedWarehouseId && !inScope(await warehouseScopeOf(user.role, user.userId), finishedWarehouseId)) {
+        res.status(403).json({ error: { message: "المخزن خارج المخازن المسموحة لك" } });
+        return;
+      }
 
       const [existing] = await db
         .select()
@@ -2080,6 +2159,7 @@ router.patch(
           await applyStockMovement(tx, {
             inventoryItemId: locked.pendingDeliveryInventoryItemId,
             movementType: "in",
+            warehouseId: finishedWarehouseId,
             qty: locked.qty,
             referenceType: "production",
             referenceId: id,

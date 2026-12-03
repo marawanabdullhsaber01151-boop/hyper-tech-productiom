@@ -4,9 +4,9 @@ import { useAct } from "../admin/act";
 import { api } from "../admin/api";
 import { useQuery } from "../api/hooks";
 import { t, type CopyKey } from "../copy";
-import { Button, Dialog, Field, InlineAlert, Radio, StatusPill, Textarea } from "../design/components";
+import { Button, Dialog, Field, InlineAlert, Radio, Select, StatusPill, Textarea } from "../design/components";
 import { formatNumber } from "../lib/format";
-import { PREPARE_ONLY_ROLES, decisionBody, defaultMode, defaultQty, materialsError, shortMaterials, shortageOf, type CheckedMaterial, type MaterialsMode } from "./materialsRules";
+import { PREPARE_ONLY_ROLES, chosenSource, decisionBody, defaultMode, defaultQty, materialsError, shortMaterials, sourceError, sourcesOf, shortageOf, type CheckedMaterial, type MaterialsMode } from "./materialsRules";
 import type { OrderRow } from "./ProductionOrders";
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -20,17 +20,21 @@ export function MaterialsDialog({ row, role, onClose, onDone }: { row: OrderRow;
   const [picked, setPicked] = useState<MaterialsMode | null>(null);
   const [typed, setTyped] = useState<Record<number, string>>({});
   const [comment, setComment] = useState("");
+  const [chosen, setChosen] = useState<Record<number, number | undefined>>({});
   const mode = picked ?? defaultMode(list);
   const qtys: Record<number, string> = {};
   for (const m of list) qtys[m.inventoryItemId] = typed[m.inventoryItemId] ?? defaultQty(m);
   const short = shortMaterials(list);
-  const problem = materialsError({ mode, comment, list, qtys });
-  const ready = check.data !== null && check.data !== undefined && !check.loading;
+  const base = materialsError({ mode, comment, list, qtys });
   const prepareOnly = (PREPARE_ONLY_ROLES as readonly string[]).includes(role);
+  const src = base.code === null ? sourceError({ mode, list, qtys, chosen, prepareOnly }) : { code: null, names: [] as string[] };
+  const problem = base.code === null && src.code !== null ? src : base;
+  const showWarehouses = mode !== "reject" && list.some((m) => m.warehouses);
+  const ready = check.data !== null && check.data !== undefined && !check.loading;
 
   const send = async () => {
     const ok = await act.run(async () => {
-      await api.patch<unknown>(`/production-workflow/${row.id}/warehouse-action`, decisionBody({ mode, comment, list, qtys }));
+      await api.patch<unknown>(`/production-workflow/${row.id}/warehouse-action`, decisionBody({ mode, comment, list, qtys, sources: sourcesOf(mode, list, qtys, chosen) }));
       return true;
     }, t("prd.ord.m.done"));
     if (ok) await onDone();
@@ -62,6 +66,7 @@ export function MaterialsDialog({ row, role, onClose, onDone }: { row: OrderRow;
                     <th scope="col">{t("prd.ord.m.col.required")}</th>
                     <th scope="col">{t("prd.ord.m.col.available")}</th>
                     <th scope="col">{t("prd.ord.m.col.state")}</th>
+                    {showWarehouses ? <th scope="col">{t("prd.ord.m.col.warehouse")}</th> : null}
                     {mode === "partial" ? <th scope="col">{t("prd.ord.m.col.approved")}</th> : null}
                   </tr>
                 </thead>
@@ -72,6 +77,20 @@ export function MaterialsDialog({ row, role, onClose, onDone }: { row: OrderRow;
                       <td>{formatNumber(Number(m.requestedQty))} {m.unit}</td>
                       <td>{formatNumber(Number(m.availableQty))} {m.unit}</td>
                       <td>{m.sufficient ? <StatusPill tone="success">{t("prd.ord.m.ok")}</StatusPill> : <StatusPill tone="danger">{t("prd.ord.m.short", { n: formatNumber(shortageOf(m)), unit: m.unit })}</StatusPill>}</td>
+                      {showWarehouses ? (
+                        <td>
+                          {m.warehouses?.length ? (
+                            <Select
+                              aria-label={t("prd.ord.m.whFor", { name: m.materialName })}
+                              value={String(chosenSource(m, chosen) ?? "")}
+                              options={[{ value: "", label: t("prd.ord.m.whAuto") }, ...m.warehouses.map((w) => ({ value: String(w.warehouseId), label: t("prd.ord.m.whOpt", { name: w.name, qty: formatNumber(Number(w.qty)) }) }))]}
+                              onChange={(e) => setChosen({ ...chosen, [m.inventoryItemId]: val(e) ? Number(val(e)) : undefined })}
+                            />
+                          ) : (
+                            <span class="prd-muted">{t("prd.ord.m.whNone")}</span>
+                          )}
+                        </td>
+                      ) : null}
                       {mode === "partial" ? (
                         <td>
                           <input

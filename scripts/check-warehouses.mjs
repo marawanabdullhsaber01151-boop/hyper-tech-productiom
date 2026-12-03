@@ -257,6 +257,16 @@ try {
     }
   }
 
+  // ───── هجرة 0118: مخزن معروف في تحويلات التشغيل ─────
+  const { rows: tcol } = await c.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'operation_transfers' AND column_name = 'warehouse_id'`);
+  check("عمود مخزن التحويل موجود (هجرة 0118)", tcol.length === 1, "شغّل npm run db:migrate");
+  if (tcol.length === 1) {
+    const { rows: badFk } = await c.query(`SELECT t.id FROM operation_transfers t LEFT JOIN warehouses w ON w.id = t.warehouse_id WHERE t.warehouse_id IS NOT NULL AND w.id IS NULL`);
+    check("كل تحويل له مخزن موجود فعلًا", badFk.length === 0);
+    const { rows: badKind } = await c.query(`SELECT t.id FROM operation_transfers t JOIN warehouses w ON w.id = t.warehouse_id WHERE w.kind <> 'raw'`);
+    check("مخزن تحويلات الخامات من نوع خامات", badKind.length === 0, `تحويلات: ${badKind.map((x) => x.id).join(",")}`);
+  }
+
   // السلامة الشاملة على بيانات الإنتاج الحقيقية (قراءة بس)
   const { rows: bad } = await c.query(`
     SELECT i.id FROM inventory_items i

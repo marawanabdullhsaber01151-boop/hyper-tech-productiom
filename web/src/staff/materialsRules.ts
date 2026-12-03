@@ -12,9 +12,13 @@ export interface CheckedMaterial {
   availableQty: string;
   unit: string;
   sufficient: boolean;
+  /** W3: مخازن الخامات اللي فيها رصيد (في نطاق المستخدم) والمقترح. اختياري لتوافق السيرفر القديم. */
+  warehouses?: SourceOption[];
+  suggestedWarehouseId?: number | null;
 }
+export interface SourceOption { warehouseId: number; name: string; isDefault: boolean; qty: string }
 export type MaterialsMode = "approve" | "partial" | "reject";
-export type MaterialsError = "reason" | "shortage" | "qtyBad" | "qtyOverReq" | "qtyOverAvail" | "allZero" | null;
+export type MaterialsError = "reason" | "shortage" | "qtyBad" | "qtyOverReq" | "qtyOverAvail" | "allZero" | "noSource" | "sourceShort" | null;
 
 const QTY_RE = /^\d+(\.\d{1,4})?$/;
 
@@ -26,6 +30,35 @@ export const shortMaterials = (list: CheckedMaterial[]) => list.filter((m) => !m
 
 /** القرار الافتراضي: اعتماد كامل لو كل شيء متوفر، وإلا جزئي. */
 export const defaultMode = (list: CheckedMaterial[]): MaterialsMode => (shortMaterials(list).length ? "partial" : "approve");
+
+/** المخزن المختار لكل خامة: اختيار المستخدم، وإلا المقترح من السيرفر. */
+export const chosenSource = (m: CheckedMaterial, chosen: Record<number, number | undefined>): number | null => chosen[m.inventoryItemId] ?? m.suggestedWarehouseId ?? null;
+
+/** مخزن المصدر لكل خامة كميتها > 0 (للاعتماد الكامل المطلوب كله، وللجزئي المعتمد). */
+export function sourcesOf(mode: MaterialsMode, list: CheckedMaterial[], qtys: Record<number, string>, chosen: Record<number, number | undefined>): Record<number, number> {
+  const out: Record<number, number> = {};
+  if (mode === "reject") return out;
+  for (const m of list) {
+    const need = mode === "partial" ? Number(qtys[m.inventoryItemId] ?? "0") : Number(m.requestedQty);
+    const w = chosenSource(m, chosen);
+    if (need > 0 && w !== null) out[m.inventoryItemId] = w;
+  }
+  return out;
+}
+
+/** مشكلة مخزن المصدر: أدوار التجهيز لازم تحدد مخزن لكل خامة والرصيد فيه يكفي. */
+export function sourceError(input: { mode: MaterialsMode; list: CheckedMaterial[]; qtys: Record<number, string>; chosen: Record<number, number | undefined>; prepareOnly: boolean }): { code: "noSource" | "sourceShort" | null; names: string[] } {
+  if (input.mode === "reject" || !input.list.some((m) => m.warehouses)) return { code: null, names: [] };
+  for (const m of input.list) {
+    const need = input.mode === "partial" ? Number(input.qtys[m.inventoryItemId] ?? "0") : Number(m.requestedQty);
+    if (!(need > 0)) continue;
+    const w = chosenSource(m, input.chosen);
+    if (w === null) { if (input.prepareOnly) return { code: "noSource", names: [m.materialName] }; continue; }
+    const opt = m.warehouses?.find((x) => x.warehouseId === w);
+    if (!opt || Number(opt.qty) < need) return { code: "sourceShort", names: [m.materialName] };
+  }
+  return { code: null, names: [] };
+}
 
 /** أول خطأ يمنع الإرسال (نفس ترتيب قواعد السيرفر). `badName` بيرجع اسم المادة صاحبة الخطأ. */
 export function materialsError(input: { mode: MaterialsMode; comment: string; list: CheckedMaterial[]; qtys: Record<number, string> }): { code: MaterialsError; names: string[] } {
@@ -48,10 +81,12 @@ export function materialsError(input: { mode: MaterialsMode; comment: string; li
 }
 
 /** جسم الطلب للسيرفر. الاعتماد الكامل مفيهوش كميات (السيرفر بياخد المطلوب كله). */
-export function decisionBody(input: { mode: MaterialsMode; comment: string; list: CheckedMaterial[]; qtys: Record<number, string> }) {
+export function decisionBody(input: { mode: MaterialsMode; comment: string; list: CheckedMaterial[]; qtys: Record<number, string>; sources?: Record<number, number> }) {
   const comment = input.comment.trim() || undefined;
+  const picked = Object.entries(input.sources ?? {}).map(([id, warehouseId]) => ({ inventoryItemId: Number(id), warehouseId }));
+  const sources = picked.length ? picked : undefined;
   if (input.mode === "partial") {
-    return { action: "partial" as const, comment, materialDecisions: input.list.map((m) => ({ materialName: m.materialName, inventoryItemId: m.inventoryItemId, approvedQty: (input.qtys[m.inventoryItemId] ?? "0").trim(), unit: m.unit })) };
+    return { action: "partial" as const, comment, materialDecisions: input.list.map((m) => ({ materialName: m.materialName, inventoryItemId: m.inventoryItemId, approvedQty: (input.qtys[m.inventoryItemId] ?? "0").trim(), unit: m.unit })), ...(sources ? { sources } : {}) };
   }
-  return { action: input.mode, comment };
+  return { action: input.mode, comment, ...(sources && input.mode === "approve" ? { sources } : {}) };
 }
