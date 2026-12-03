@@ -1,6 +1,6 @@
 /** @format */
 import { describe, expect, it } from "vitest";
-import { pickSource, suggestSource, visibleCandidates, type SourceCandidate } from "./productionSourceCore";
+import { pickSource, sourceKindOf, suggestSource, visibleCandidates, type SourceCandidate } from "./productionSourceCore";
 
 const A: SourceCandidate = { warehouseId: 1, name: "خامات 1", isDefault: true, qty: "10.000" };
 const B: SourceCandidate = { warehouseId: 2, name: "خامات 2", isDefault: false, qty: "50.000" };
@@ -20,4 +20,10 @@ describe("productionSourceCore", () => {
   it("اختيار صريح رصيده ناقص مرفوض", () => expect(pickSource({ qty: "11", candidates: [A, B], scope: "all", chosen: 1 })).toEqual({ ok: false, code: "notEnough" }));
   it("اختيار صريح سليم", () => expect(pickSource({ qty: "10", candidates: [A, B], scope: "all", chosen: 1 })).toEqual({ ok: true, warehouseId: 1 }));
   it("الكسور العشرية بدون أخطاء عائمة", () => expect(pickSource({ qty: "0.3", candidates: [{ ...A, qty: "0.300" }], scope: "all", chosen: 1 }).ok).toBe(true));
+  it("نوع المصدر حسب الفئة: خامة ← خامات، وسيط ← تحت التشغيل، تام ← تام (Q1=أ)", () => {
+    expect(sourceKindOf("raw_material")).toBe("raw");
+    expect(sourceKindOf("wip")).toBe("wip");
+    expect(sourceKindOf("finished_good")).toBe("finished");
+    expect(sourceKindOf("???")).toBe("raw");
+  });
 });

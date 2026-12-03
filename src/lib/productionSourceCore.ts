@@ -1,8 +1,11 @@
 /** @format */
-// W3: اختيار مخزن المصدر لخامات الإنتاج. دوال نقية من غير قاعدة بيانات.
+// W3/W4: اختيار مخزن المصدر لخامات الإنتاج (خامة من مخزن الخامات، ومنتج وسيط من تحت التشغيل). دوال نقية من غير قاعدة بيانات.
 // القاعدة: كل خامة تطلع من مخزن واحد يغطي كميتها (علشان التحويل والحجز والحركة يبقوا مرتبطين بمخزن معروف).
 import { inScope } from "./warehouseAccess";
-import { toMilli } from "./warehouseCore";
+import { DEFAULT_KIND_OF, isCategory, toMilli, type WarehouseKind } from "./warehouseCore";
+
+/** نوع مخزن المصدر الطبيعي للصنف حسب فئته: خامة ← خامات، وسيط ← تحت التشغيل، تام ← تام (قرار Q1=أ). */
+export const sourceKindOf = (category: string): WarehouseKind => (isCategory(category) ? DEFAULT_KIND_OF[category] : "raw");
 
 export interface SourceCandidate {
   warehouseId: number;
@@ -43,7 +46,7 @@ export function pickSource(input: { qty: string; candidates: readonly SourceCand
 }
 
 export const SOURCE_MESSAGES: Record<SourceProblem, string> = {
-  noWarehouse: "مفيش مخزن خامات نشط للصنف ده",
+  noWarehouse: "مفيش مخزن مصدر نشط فيه رصيد للصنف ده",
   notAllowed: "المخزن المختار خارج المخازن المسموحة لك",
   notEnough: "رصيد المخزن المختار لا يغطي الكمية",
   noSingleCover: "مفيش مخزن واحد يغطي الكمية؛ حوّل بين المخازن أولًا أو قلّل الكمية",

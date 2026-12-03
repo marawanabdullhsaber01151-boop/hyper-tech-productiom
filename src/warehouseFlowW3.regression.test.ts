@@ -30,9 +30,9 @@ describe("W3 — مخزن معروف في الإنتاج", () => {
   });
   it("استلام التحويل: الصرف من مخزن التحويل والرجوع بمخزن محدد أو افتراضي", () => {
     expect(oc).toMatch(/warehouseId: received\.warehouseId \?\? undefined/);
-    expect(oc).toMatch(/defaultRawWarehouse\(\)/);
+    expect(oc).toMatch(/defaultWarehouseOfKind\(/);
     expect(oc).toMatch(/warehouse_required/);
-    expect(oc).toMatch(/rawWarehouseProblem\(moveWarehouse/);
+    expect(oc).toMatch(/transferWarehouseProblem\(moveWarehouse/);
   });
   it("تأكيد التسليم بيقبل مخزن اختياري داخل النطاق", () => {
     expect(wf).toMatch(/finishedWarehouseId && !inScope\(/);

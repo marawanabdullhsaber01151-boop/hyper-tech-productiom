@@ -263,8 +263,8 @@ try {
   if (tcol.length === 1) {
     const { rows: badFk } = await c.query(`SELECT t.id FROM operation_transfers t LEFT JOIN warehouses w ON w.id = t.warehouse_id WHERE t.warehouse_id IS NOT NULL AND w.id IS NULL`);
     check("كل تحويل له مخزن موجود فعلًا", badFk.length === 0);
-    const { rows: badKind } = await c.query(`SELECT t.id FROM operation_transfers t JOIN warehouses w ON w.id = t.warehouse_id WHERE w.kind <> 'raw'`);
-    check("مخزن تحويلات الخامات من نوع خامات", badKind.length === 0, `تحويلات: ${badKind.map((x) => x.id).join(",")}`);
+    const { rows: badKind } = await c.query(`SELECT t.id FROM operation_transfers t JOIN warehouses w ON w.id = t.warehouse_id LEFT JOIN inventory_items i ON i.id = t.inventory_item_id WHERE w.kind <> CASE coalesce(i.category, 'raw_material') WHEN 'wip' THEN 'wip' WHEN 'finished_good' THEN 'finished' ELSE 'raw' END`);
+    check("مخزن التحويل من نوع مصدر الصنف (خامة ← خامات، وسيط ← تحت التشغيل)", badKind.length === 0, `تحويلات: ${badKind.map((x) => x.id).join(",")}`);
   }
 
   // السلامة الشاملة على بيانات الإنتاج الحقيقية (قراءة بس)

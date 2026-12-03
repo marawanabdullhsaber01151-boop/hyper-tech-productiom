@@ -22,7 +22,8 @@ import { applyStockMovement } from "../lib/stock";
 import { warehousesTable } from "../db/schema";
 import { inScope } from "../lib/warehouseAccess";
 import { warehouseScopeOf } from "../lib/warehouseScope";
-import { defaultRawWarehouse } from "../lib/productionSources";
+import { defaultWarehouseOfKind } from "../lib/productionSources";
+import { sourceKindOf } from "../lib/productionSourceCore";
 import { writeAuditEvent } from "../lib/governance";
 import {
   canDispatchPlan,
@@ -386,6 +387,7 @@ router.get("/operations-control/transfers",
         itemName: inventoryItemsTable.name,
         warehouseId: operationTransfersTable.warehouseId,
         warehouseName: warehousesTable.name,
+        itemCategory: inventoryItemsTable.category,
         quantity: operationTransfersTable.quantity,
         status: operationTransfersTable.status,
         notes: operationTransfersTable.notes,
@@ -404,11 +406,18 @@ router.get("/operations-control/transfers",
   },
 );
 
-/** المخزن لازم يكون مخزن خامات نشط وفي نطاق المستخدم. بيرجّع نص المشكلة أو null. */
-async function rawWarehouseProblem(warehouseId: number, role: string, userId: number): Promise<string | null> {
+/** المخزن لازم يكون نشط ونوعه هو نوع مصدر الصنف (خامة ← خامات، وسيط ← تحت التشغيل) وفي نطاق المستخدم. بيرجّع نص المشكلة أو null. */
+async function itemSourceKind(itemId: number | null | undefined) {
+  const [item] = itemId ? await db.select({ category: inventoryItemsTable.category }).from(inventoryItemsTable).where(eq(inventoryItemsTable.id, itemId)).limit(1) : [];
+  return sourceKindOf(item?.category ?? "raw_material");
+}
+
+async function transferWarehouseProblem(warehouseId: number, itemId: number | null | undefined, role: string, userId: number): Promise<string | null> {
   const [w] = await db.select({ kind: warehousesTable.kind, active: warehousesTable.active }).from(warehousesTable).where(eq(warehousesTable.id, warehouseId)).limit(1);
   if (!w) return "المخزن غير موجود";
-  if (w.kind !== "raw" || !w.active) return "لازم يكون مخزن خامات نشط";
+  const [item] = itemId ? await db.select({ category: inventoryItemsTable.category }).from(inventoryItemsTable).where(eq(inventoryItemsTable.id, itemId)).limit(1) : [];
+  const need = sourceKindOf(item?.category ?? "raw_material");
+  if (w.kind !== need || !w.active) return need === "wip" ? "لازم يكون مخزن تحت تشغيل نشط" : "لازم يكون مخزن خامات نشط";
   if (!inScope(await warehouseScopeOf(role, userId), warehouseId)) return "المخزن خارج المخازن المسموحة لك";
   return null;
 }
@@ -422,7 +431,7 @@ router.post("/operations-control/transfers",
         res.status(403).json({ error: { message: "هذا الانتقال لا يبدأه دورك" } }); return;
       }
       if (data.warehouseId) {
-        const problem = await rawWarehouseProblem(data.warehouseId, req.user!.role, req.user!.userId);
+        const problem = await transferWarehouseProblem(data.warehouseId, data.inventoryItemId, req.user!.role, req.user!.userId);
         if (problem) { res.status(400).json({ error: { code: "warehouse_invalid", message: problem } }); return; }
       }
       const [transfer] = await db.insert(operationTransfersTable).values({
@@ -450,11 +459,11 @@ router.patch("/operations-control/transfers/:id/receive",
       if (!bodyWh.success) { res.status(400).json({ error: { message: "المخزن غير صالح" } }); return; }
       let moveWarehouse: number | null = transfer.warehouseId ?? null;
       if (stockEffectOf(transfer.direction) === "in" && transfer.inventoryItemId) {
-        moveWarehouse = bodyWh.data.warehouseId ?? moveWarehouse ?? (await defaultRawWarehouse());
+        moveWarehouse = bodyWh.data.warehouseId ?? moveWarehouse ?? (await defaultWarehouseOfKind(await itemSourceKind(transfer.inventoryItemId)));
         if (!moveWarehouse) { res.status(400).json({ error: { code: "warehouse_required", message: "اختار المخزن اللي هترجّع له الخامة" } }); return; }
       }
       if (moveWarehouse && stockEffectOf(transfer.direction)) {
-        const problem = await rawWarehouseProblem(moveWarehouse, req.user!.role, req.user!.userId);
+        const problem = await transferWarehouseProblem(moveWarehouse, transfer.inventoryItemId, req.user!.role, req.user!.userId);
         if (problem) { res.status(400).json({ error: { code: "warehouse_invalid", message: problem } }); return; }
       }
        const updated = await db.transaction(async (tx) => {

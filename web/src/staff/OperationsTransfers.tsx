@@ -20,6 +20,7 @@ interface TransferRow {
   itemName: string | null;
   warehouseId: number | null;
   warehouseName: string | null;
+  itemCategory: string | null;
   quantity: string;
   status: string;
   notes: string | null;
@@ -117,7 +118,7 @@ export function OperationsTransfers({ onChanged }: { onChanged: () => void }) {
         >
           <div class="opc-form">
             <p>{`${formatNumber(Number(target.quantity))} ${target.itemName ?? ""}`}</p>
-            <WarehousePick kind="raw" value={returnWh} onChange={setReturnWh} label={t("opc.tr.returnTo")} hint={t("opc.tr.returnHint")} />
+            <WarehousePick category={target.itemCategory ?? "raw_material"} value={returnWh} onChange={setReturnWh} label={t("opc.tr.returnTo")} hint={t("opc.tr.returnHint")} />
             <InlineAlert tone="info">{t(`opc.tr.stock.${stockNote(target.direction)}` as CopyKey)}</InlineAlert>
           </div>
         </Dialog>
