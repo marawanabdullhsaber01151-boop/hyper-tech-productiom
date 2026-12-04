@@ -21,7 +21,7 @@ import { PERMISSIONS } from "../lib/permissions";
 import { parseIdParam } from "../lib/validate";
 import { warehouseScopeOf } from "../lib/warehouseScope";
 import { returnableMilli, RETURN_DECIDE_ROLES, RETURN_REQUEST_ROLES, RETURN_VIEW_ROLES, RETURN_WAREHOUSE_ROLES, RETURN_STATUSES } from "../lib/salesReturnCore";
-import { approveReturn, cancelReturn, createReturn, getCreditNote, getReturn, inspectReturn, listReturns, receiveReturn, rejectReturn, type ReturnActor } from "../lib/salesReturns";
+import { approveReturn, cancelReturn, createReturn, returnItemSql, getCreditNote, getReturn, inspectReturn, listReturns, receiveReturn, rejectReturn, type ReturnActor } from "../lib/salesReturns";
 
 const router = Router();
 const qty = z.string().trim().regex(/^\d+(\.\d{1,3})?$/);
@@ -93,7 +93,7 @@ router.get("/sales-returns/order/:orderId", requireAuth, requireRole(...RETURN_R
       res.status(404).json({ error: { message: "أمر البيع مش موجود" } });
       return;
     }
-    const items = (await db.execute(sql`select id, description, qty::text as qty, unit_price::text as "unitPrice" from sales_order_items where order_id = ${orderId} and inventory_item_id is not null order by id`)) as unknown as { rows: Array<{ id: number; description: string; qty: string; unitPrice: string }> };
+    const items = (await db.execute(sql`select soi.id, soi.description, soi.qty::text as qty, soi.unit_price::text as "unitPrice" from sales_order_items soi where soi.order_id = ${orderId} and ${returnItemSql("soi")} is not null order by soi.id`)) as unknown as { rows: Array<{ id: number; description: string; qty: string; unitPrice: string }> };
     const used = (await db.execute(sql`
       select l.order_item_id as "itemId", r.status, l.qty_requested::text as requested, l.qty_received::text as received
       from sales_return_lines l join sales_returns r on r.id = l.return_id where r.order_id = ${orderId}`)) as unknown as { rows: Array<{ itemId: number; status: string; requested: string; received: string | null }> };

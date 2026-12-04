@@ -61,6 +61,19 @@ async function creditedCents(tx: Exec, orderId: number): Promise<bigint> {
   return signed(String(r?.s ?? "0"));
 }
 
+/**
+ * صنف المخزون اللي بند أمر البيع بيرجع له. بنود طلبات البوابة بتتعمل من غير `inventory_item_id` (علشان البيع ما يحجزش ولا يخصم مخزون
+ * لمنتج اتصنّع للعميل)، فبنوصل للصنف من أمر الإنتاج: وصفة التصنيع ← صنف البيانات الأساسية ← صنف المخزون المربوط بيه.
+ * بيرجّع صنف واحد بس؛ لو مفيش ربط أو فيه أكتر من صنف يبقى NULL (ومينفعش يتعمل له مرتجع).
+ */
+export const returnItemSql = (alias: string) => sql.raw(`coalesce(${alias}.inventory_item_id, (
+  select min(ii.id) from production_workflow_orders w
+  join bom_recipes b on b.id = w.bom_recipe_id and b.foundation_item_id is not null
+  join inventory_items ii on ii.foundation_item_id = b.foundation_item_id
+  where w.sales_order_id = ${alias}.order_id and w.product_name = ${alias}.description
+  having count(distinct ii.id) = 1
+))`);
+
 export async function createReturn(tx: Exec, a: ReturnActor, input: { orderId: number; reason: string; lines: RequestLine[] }) {
   const problem = requestProblem(input.reason, input.lines);
   if (problem) throw fail(422, PROBLEM_TEXT[problem]);
@@ -71,8 +84,8 @@ export async function createReturn(tx: Exec, a: ReturnActor, input: { orderId: n
 
   const ids = input.lines.map((l) => l.orderItemId);
   const items = rowsOf(await tx.execute(sql`
-    select id, inventory_item_id as "itemId", description, qty::text as qty, unit_price::text as "unitPrice"
-    from sales_order_items where order_id = ${input.orderId} and id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`));
+    select soi.id, ${returnItemSql("soi")} as "itemId", soi.description, soi.qty::text as qty, soi.unit_price::text as "unitPrice"
+    from sales_order_items soi where soi.order_id = ${input.orderId} and soi.id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)})`));
   const byId = new Map(items.map((i) => [Number(i.id), i]));
   const committed = rowsOf(await tx.execute(sql`
     select l.order_item_id as "itemId", r.status, l.qty_requested::text as requested, l.qty_received::text as received
