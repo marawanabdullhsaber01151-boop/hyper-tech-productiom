@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { onlineKind, EMPTY_FILTERS, activityQuery, canSeeActivity, filtersError, groupByDay, mergeRows, type ActivityRow } from "./activityCore";
+import { onlineKind, EMPTY_FILTERS, activityQuery, canSeeActivity, filtersError, groupByDay, mergeRows, searchRows, activityCsvRows, type ActivityRow } from "./activityCore";
 
 const row = (id: number, whenText: string): ActivityRow => ({ id, sentence: `s${id}`, whenText, createdAt: "2026-11-03T10:00:00Z", actorUserId: 1, section: "sales", sectionLabel: "المبيعات", rejected: false });
 
@@ -33,5 +33,11 @@ describe("سجل النشاط", () => {
     expect(onlineKind(0)).toBe("now");
     expect(onlineKind(1)).toBe("ago");
     expect(onlineKind(4)).toBe("ago");
+  });
+  it("البحث والتصدير", () => {
+    const rows = [{ ...row(1, "2026/11/03 08:13 ص"), actorName: "منى", actionKey: "sales.create" }, row(2, "2026/11/03 07:00 ص")];
+    expect(searchRows(rows, "منى").length).toBe(1);
+    expect(searchRows(rows, "  ").length).toBe(2);
+    expect(activityCsvRows([{ ...rows[0]!, rejected: true }], "X")[0]?.[4]).toBe("s1 (X)");
   });
 });

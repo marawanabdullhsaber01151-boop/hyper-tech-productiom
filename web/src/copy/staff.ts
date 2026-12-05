@@ -42,6 +42,7 @@ export const staffCopy = {
   "staff.header.theme.system": "زي الجهاز",
   "staff.header.account": "حسابي",
   "staff.header.guide": "دليل النظام",
+  "ph.open": "شرح الصفحة دي",
   "staff.header.logout": "خروج",
   "staff.header.menu": "قائمة المستخدم",
 

@@ -105,7 +105,7 @@ export const SCREENS: readonly ScreenDef[] = [
   ] },
   { id: "reports", side: "staff", pages: ["reports"], buttons: [{ id: "run", src: "rep:run" }, { id: "print", src: "rep:print" }] },
   { id: "health", side: "staff", pages: ["system-health"], buttons: [{ id: "all", src: "staff:health.all" }] },
-  { id: "activity", side: "staff", pages: ["activity"], buttons: [{ id: "views", src: "act:views" }] },
+  { id: "activity", side: "staff", pages: ["activity"], buttons: [{ id: "views", src: "act:views" }, { id: "search", src: "act:search" }, { id: "export", src: "act:export" }] },
   { id: "portalAdmin", side: "staff", pages: ["portal-orders", "portal-customers-admin", "portal-applications-admin", "portal-activation-requests-admin"], buttons: [
     { id: "apApprove", src: "a:ap.act.approve" }, { id: "apReject", src: "a:ap.act.reject" }, { id: "acConfirm", src: "a:ac.confirm.go" },
     { id: "acClose", src: "a:ac.d.close" }, { id: "poConfirm", src: "a:po.d.confirm" }, { id: "poReject", src: "a:po.d.reject" },

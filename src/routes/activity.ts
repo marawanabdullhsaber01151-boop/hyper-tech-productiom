@@ -103,7 +103,7 @@ router.get("/activity", requireAuth, requireRole(...ACTIVITY_ROLES), async (req,
     // العرض بس: مفيش before/after ولا IP ولا هاش في الرد.
     const data = enriched.map((r) => {
       const section = sectionOf(r.actionKey);
-      return { id: r.id, sentence: r.sentence, whenText: r.whenText, createdAt: r.createdAt, actorUserId: r.actorUserId, section, sectionLabel: LABEL.get(section) ?? null, rejected: r.decision === "rejected" };
+      return { id: r.id, sentence: r.sentence, whenText: r.whenText, createdAt: r.createdAt, actorUserId: r.actorUserId, actorName: r.actorName ?? null, actorRoleLabel: r.actorRoleLabel ?? null, actionKey: r.actionKey, section, sectionLabel: LABEL.get(section) ?? null, rejected: r.decision === "rejected" };
     });
     // بنرجّع الحقول من غير مفتاح data: الـclient بيفك data مرة واحدة فكان بيضيّع nextBefore (والغلاف بيلفّها لوحده).
     res.json({ rows: data, nextBefore, scanned: page.length, hidden: page.length - visible.length });

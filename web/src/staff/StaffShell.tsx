@@ -95,6 +95,7 @@ export function StaffShell({ path, children }: { path: string; children: Compone
           <Header
             title={currentTitle(nav.data, path)}
             nav={nav.data}
+            path={path}
             name={name}
             roleLabel={roleLabel}
             collapsed={collapsed}

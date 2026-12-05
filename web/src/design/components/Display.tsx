@@ -90,6 +90,7 @@ export function Tabs({ tabs, value, onChange, label = t("tabs.label"), wrap = fa
             ref={(el) => { refs.current[i] = el; }}
             role="tab"
             type="button"
+            data-tab-id={tab.id}
             id={`${base}-t-${tab.id}`}
             aria-selected={tab.id === value}
             aria-controls={`${base}-p-${tab.id}`}

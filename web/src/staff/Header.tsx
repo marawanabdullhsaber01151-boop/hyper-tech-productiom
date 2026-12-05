@@ -8,6 +8,7 @@ import { applyTheme, readCachedTheme, type ThemeMode } from "../design/theme-run
 import { ChevronLeft, ChevronRight, Info, LogOut, Menu as MenuIcon, Monitor, Moon, Search, Sun, UserRound } from "../design/icons";
 import { CommandPalette } from "./CommandPalette";
 import type { CmdItem } from "./commands";
+import { PageHelp } from "./PageHelp";
 import { NotificationCenter } from "./NotificationCenter";
 import type { NavResponse } from "./nav";
 import { invalidateShared } from "./sharedData";
@@ -15,6 +16,7 @@ import { invalidateShared } from "./sharedData";
 interface Props {
   title: string | null;
   nav?: NavResponse;
+  path: string;
   name: string;
   roleLabel: string;
   collapsed: boolean;
@@ -33,7 +35,7 @@ export async function staffLogout() {
   navigate("/login", { replace: true });
 }
 
-export function Header({ title, nav, name, roleLabel, collapsed, onOpenDrawer, onToggleCollapse }: Props) {
+export function Header({ title, nav, path, name, roleLabel, collapsed, onOpenDrawer, onToggleCollapse }: Props) {
   const mode = readCachedTheme().mode ?? "system";
   const themeItem = (m: ThemeMode, label: string, icon: MenuItem["icon"]): MenuItem => ({
     label: mode === m ? `✓ ${label}` : label,
@@ -84,6 +86,7 @@ export function Header({ title, nav, name, roleLabel, collapsed, onOpenDrawer, o
       <div class="st-header__title">{title}</div>
       <div class="st-header__tools">
         <IconButton icon={Search} label={t("staff.header.search")} aria-haspopup="dialog" onClick={() => setPalette(true)} />
+        <PageHelp nav={nav} path={path} />
         <NotificationCenter nav={nav} />
         <Menu
           label={t("staff.header.menu")}

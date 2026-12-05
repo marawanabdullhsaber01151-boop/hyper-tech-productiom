@@ -30,6 +30,21 @@ export const activityCopy = {
   "act.online.ago": "منذ {n} دقيقة",
   "act.online.privacy": "بتظهر للإدارة العليا بس: الاسم والدور وآخر نشاط بالدقيقة، من غير صفحات ولا أجهزة.",
   "act.nav": "سجل النشاط",
+  "act.search": "بحث",
+  "act.searchPh": "ابحث في الوصف أو اسم الموظف",
+  "act.export": "تصدير Excel/CSV",
+  "act.exporting": "بجهّز الملف…",
+  "act.exportCap": "اتصدّر أحدث {n} حدث بس (سقف التصدير).",
+  "act.exportFail": "تعذّر تجهيز الملف.",
+  "act.exportEmpty": "مفيش حاجة تتصدّر.",
+  "act.col.time": "الوقت",
+  "act.col.actor": "الموظف",
+  "act.col.op": "العملية",
+  "act.col.desc": "الوصف",
+  "act.csv.code": "الكود",
+  "act.found": "{n} حدث ظاهر",
+  "act.searchNote": "البحث في الأحداث المحمّلة. اضغط «عرض المزيد» عشان تحمّل أقدم.",
+  "act.system": "النظام",
 } as const;
 
 registerCopy(activityCopy);
