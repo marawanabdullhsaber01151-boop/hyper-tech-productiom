@@ -234,8 +234,8 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
         label: "المخزون",
         roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"],
         pages: [
-          { id: "inventory", label: "المخزن", href: "/v2/staff/stock", roles: ["chairman", "warehouse_manager", "storekeeper"] },
-          { id: "material", label: "المواد الخام", href: "/v2/staff/stock?cat=raw_material", roles: ["chairman", "warehouse_manager", "storekeeper"] },
+          // «المواد الخام» اتشالت من القايمة (نفس الصفحة بفلتر الفئة، ومخازن الخامات بتغطيها). الرابط ?cat=raw_material لسه شغّال.
+          { id: "inventory", label: "أصناف المخزون", href: "/v2/staff/stock", roles: ["chairman", "warehouse_manager", "storekeeper"] },
           { id: "movements", label: "حركات المخزون", href: "/v2/staff/stock-movements", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"] },
           { id: "reports", label: "تقرير المخزون", href: "/v2/staff/reports", roles: ["warehouse_manager"] },
         ],

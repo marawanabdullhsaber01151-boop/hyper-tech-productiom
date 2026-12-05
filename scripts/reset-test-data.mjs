@@ -131,8 +131,8 @@ async function main() {
 
     // علاقات (Foreign Keys) من جدول محمي لجدول هيتمسح: لازم نفكها مؤقتًا ونفضّي العمود، وإلا TRUNCATE يفشل أو يمسح المحمي.
     const { rows: fks } = await pool.query(
-      `SELECT c.conname AS name, cl.relname AS child, pl.relname AS parent, pg_get_constraintdef(c.oid) AS def,
-              array_agg(a.attname ORDER BY k.ord) AS cols, bool_or(a.attnotnull) AS has_notnull
+      `SELECT c.conname AS name, cl.relname AS child, pl.relname AS parent, pg_get_constraintdef(c.oid) AS def, c.confdeltype AS del_type,
+              array_agg(a.attname::text ORDER BY k.ord) AS cols, bool_or(a.attnotnull) AS has_notnull
        FROM pg_constraint c
        JOIN pg_class cl ON cl.oid = c.conrelid JOIN pg_namespace n ON n.oid = cl.relnamespace AND n.nspname = 'public'
        JOIN pg_class pl ON pl.oid = c.confrelid
@@ -140,8 +140,11 @@ async function main() {
        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
        WHERE c.contype = 'f' GROUP BY c.conname, cl.relname, pl.relname, c.oid`,
     );
+    for (const f of fks) f.cols = Array.isArray(f.cols) ? f.cols : String(f.cols).replace(/^{|}$/g, "").split(",");
     const edges = fks.filter((f) => kept.has(f.child) && cleared.includes(f.parent));
-    const blockers = edges.filter((e) => e.has_notnull);
+    // علاقة ON DELETE CASCADE: صفوف الجدول المحمي اللي بتشاور على بيانات هتتمسح كانت هتتمسح معاها أصلًا (زي قنوات عضو بوابة، أدوار شركة، أجهزة عميل) فبنمسحها هي بس.
+    for (const e of edges) e.cascade = e.del_type === "c";
+    const blockers = edges.filter((e) => e.has_notnull && !e.cascade);
 
     console.log(`\nقاعدة البيانات: ${maskConnectionString(process.env.DATABASE_URL)}\n`);
     console.log(`هيتفضّى ${cleared.length} جدول:`);
@@ -149,8 +152,8 @@ async function main() {
     console.log(`\nمحفوظ (${kept.size}):`);
     for (const [t, why] of kept) console.log(`  - ${t}  [${why}]`);
     if (edges.length) {
-      console.log(`\nعلاقات من جدول محمي لجدول هيتفضّى (بتتفك مؤقتًا وعمودها بيتفضّى):`);
-      for (const e of edges) console.log(`  - ${e.child}(${e.cols.join(",")}) ← ${e.parent}`);
+      console.log(`\nعلاقات من جدول محمي لجدول هيتفضّى (بتتفك مؤقتًا):`);
+      for (const e of edges) console.log(`  - ${e.child}(${e.cols.join(",")}) ← ${e.parent}  [${e.cascade ? "بتتمسح الصفوف اللي بتشاور على بيانات متمسوحة" : "عمودها بيتفضّى"}]`);
     }
     if (blockers.length) {
       console.error(`\n❌ جدول محمي عمود إجباري فيه بيشاور على جدول هيتمسح، فمينفعش نكمل:`);
@@ -183,7 +186,12 @@ async function main() {
       for (const t of kept.keys()) before.set(t, Number((await client.query(`SELECT count(*)::int AS n FROM ${q(t)}`)).rows[0].n));
 
       for (const e of edges) await client.query(`ALTER TABLE ${q(e.child)} DROP CONSTRAINT ${q(e.name)}`);
-      for (const e of edges) await client.query(`UPDATE ${q(e.child)} SET ${e.cols.map((c) => `${q(c)} = NULL`).join(", ")}`);
+      const cascadeRemoved = new Map();
+      for (const e of edges.filter((x) => x.cascade)) {
+        const r = await client.query(`DELETE FROM ${q(e.child)} WHERE ${e.cols.map((c) => `${q(c)} IS NOT NULL`).join(" OR ")}`);
+        cascadeRemoved.set(e.child, (cascadeRemoved.get(e.child) ?? 0) + (r.rowCount ?? 0));
+      }
+      for (const e of edges.filter((x) => !x.cascade)) await client.query(`UPDATE ${q(e.child)} SET ${e.cols.map((c) => `${q(c)} = NULL`).join(", ")}`);
       await client.query(`TRUNCATE TABLE ${cleared.map(q).join(", ")} RESTART IDENTITY`);
       for (const e of edges) await client.query(`ALTER TABLE ${q(e.child)} ADD CONSTRAINT ${q(e.name)} ${e.def}`);
 
@@ -196,7 +204,7 @@ async function main() {
       }
 
       // تحقق قبل الحفظ: كل جدول محمي عدد صفوفه زي ما كان (ماعدا المخازن وتعييناتها اللي مسحناها قصدًا)
-      const expectedChange = new Set(opts.keepWarehouses ? [] : ["warehouses", "warehouse_keepers"]);
+      const expectedChange = new Set([...(opts.keepWarehouses ? [] : ["warehouses", "warehouse_keepers"]), ...cascadeRemoved.keys()]);
       const problems = [];
       for (const [t, n] of before) {
         const now = Number((await client.query(`SELECT count(*)::int AS n FROM ${q(t)}`)).rows[0].n);
@@ -213,6 +221,7 @@ async function main() {
         console.log(`\n✅ البروفة نجحت (اتعمل ROLLBACK، مفيش أي أثر): هيتفضّى ${cleared.length} جدول والمحمي سليم.`);
       } else {
         await client.query("COMMIT");
+        for (const [t, n] of cascadeRemoved) if (n) console.log(`   (اتمسح ${n} صف من ${t} كانوا تابعين لبيانات متمسوحة)`);
         console.log(`\n✅ تم تصفير النظام: اتفضّى ${cleared.length} جدول${removedWarehouses ? `، واتمسح ${removedWarehouses} مخزن غير افتراضي` : ""}. المستخدمين والبيانات الأساسية والإعدادات سليمة.`);
       }
     } catch (err) {

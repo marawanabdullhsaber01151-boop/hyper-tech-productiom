@@ -12,7 +12,6 @@ const OWN = ["chairman", "warehouse_manager", "storekeeper"];
 /** جدول القسم القديم (قبل W1): الصفحة ← الرابط والأدوار. لازم يفضل كده بالظبط بعد الدمج. */
 const OLD: Record<string, { href: string; roles: string[]; sub: string }> = {
   inventory: { href: "/v2/staff/stock", roles: OWN, sub: "wh-overview" },
-  material: { href: "/v2/staff/stock?cat=raw_material", roles: OWN, sub: "wh-overview" },
   // W2: حركات المخزون بقت صفحة لوحدها، والمدير التنفيذي بيدخلها للتجميع (الإجراء movements.viewAll)
   movements: { href: "/v2/staff/stock-movements", roles: [...OWN, "executive_manager"], sub: "wh-overview" },
   "purchases-receive": { href: "/v2/staff/purchases", roles: OWN, sub: "wh-raw" },
@@ -68,5 +67,10 @@ describe("W1: دمج قسم المخزن القديم في إدارة المخا
     expect(getNavForRole("storekeeper").map((d) => d.id)).toContain("warehouse-mgmt");
     // المدير التنفيذي ماكانش بيشوف القسم القديم؛ وبعد W2 بيشوف حركات المخزون بس (التجميع)
     expect(pagesOf("executive_manager").filter((p) => OLD[p.id]).map((p) => p.id)).toEqual(["movements"]);
+  });
+  it("«المواد الخام» اتشالت من القايمة (تكرار)، والرابط ?cat=raw_material لسه شغّال وصفحة المخزون فيها فلتر الفئة", () => {
+    for (const role of OWN) expect(pagesOf(role).map((p) => p.id), role).not.toContain("material");
+    expect(pagesOf("storekeeper").find((p) => p.id === "inventory")?.label).toBe("أصناف المخزون");
+    expect(read("web/src/staff/Stock.tsx")).toContain('params.get("cat")');
   });
 });

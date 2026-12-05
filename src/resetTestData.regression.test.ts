@@ -59,4 +59,14 @@ describe("reset-test-data", () => {
     expect(script).toContain("فشل التحقق، اتعمل ROLLBACK");
     expect(script).toContain("next_value = 1");
   });
+  it("أعمدة العلاقات بتتقرا كمصفوفة نصوص (attname من نوع name مش بيتحوّل لمصفوفة في pg)", () => {
+    expect(script).toContain("array_agg(a.attname::text ORDER BY k.ord) AS cols");
+  });
+  it("علاقة CASCADE من جدول محمي: الصفوف التابعة بتتمسح بدل ما التنفيذ يقف (portal_channels, portal_roles, chat_push_subscriptions)", () => {
+    expect(script).toContain("c.confdeltype AS del_type");
+    expect(script).toContain('e.del_type === "c"');
+    expect(script).toContain("has_notnull && !e.cascade");
+    expect(script).toMatch(/DELETE FROM \$\{q\(e\.child\)\} WHERE/);
+    expect(script).toContain("...cascadeRemoved.keys()");
+  });
 });
