@@ -23,7 +23,8 @@ function stub(extra: Record<string, () => Response> = {}) {
     const key = `${method} ${url.split("?")[0]!.replace("/api/v1", "")}`;
     if (extra[key]) return extra[key]!();
     if (key === "GET /inventory") return json({ data: ITEMS });
-    if (key === "GET /stock-movements") return json({ data: MOVES });
+    // /stock-movements بقى للتجميع (الإدارة بس) وشكله {items,next}؛ الدرج بيقرا مسار الصنف المخصوص بنفس الشكل
+    if (/^GET \/inventory\/\d+\/recent-movements$/.test(key)) return json({ data: { items: MOVES, next: null } });
     if (key === "GET /inventory/link-options") return json({ data: [{ id: 7, code: "F-7", name: "صبغة حمراء", itemType: "raw_material", baseUnit: "لتر", minStock: "5", category: "raw_material" }] });
     if (key === "GET /inventory/suppliers") return json({ data: [{ id: 5, name: "مورد الخامات" }] });
     if (/^GET \/inventory\/\d+\/usage$/.test(key)) return json({ data: { supplier: { id: 5, name: "مورد الخامات" }, leadDays: 3, recipes: [{ recipeId: 1, productName: "كيس 5 كجم", unit: "كجم" }], production: [{ id: 10, orderNumber: "PO-1", productName: "كيس 5 كجم", qty: "100", status: "in_production" }] } });
@@ -63,6 +64,15 @@ describe("المخزون — إدارة أمين المخزن", () => {
     expect(await screen.findByRole("button", { name: /استلام/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /صرف/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /جرد/ })).toBeTruthy();
+  });
+
+  it("درج الصنف بيقرا حركاته من مسار الصنف بشكل {items} ومابيقعش، ومابيطلبش /stock-movements", async () => {
+    stub();
+    mount();
+    fireEvent.click(await screen.findByText("ملون أزرق"));
+    expect(await screen.findByText("استلام من مورّد")).toBeTruthy();
+    expect(calls.some((c) => /\/inventory\/2\/recent-movements$/.test(c.url.split("?")[0]!))).toBe(true);
+    expect(calls.some((c) => c.method === "GET" && /\/stock-movements(\?|$)/.test(c.url))).toBe(false);
   });
 
   it("التفاصيل بتعرض المورد واقتراح الطلب والوصفات وأوامر الإنتاج النشطة", async () => {

@@ -303,7 +303,9 @@ export function ItemDrawer({ item, supplierName, onClose, onIn, onOut, onCount, 
   const toast = useToast();
   const [del, setDel] = useState(false);
   const usage = useQuery((signal) => api.get<Usage>(`/inventory/${item.id}/usage`, { signal }), [item.id]);
-  const recent = useQuery((signal) => api.get<Movement[]>("/stock-movements", { signal, query: { item_id: String(item.id) } }), [item.id, item.qty]);
+  // مسار مخصوص لدرج الصنف (/stock-movements بقى للتجميع، وشكله {items,next} ومحجوز للإدارة).
+  const recent = useQuery((signal) => api.get<{ items: Movement[] }>(`/inventory/${item.id}/recent-movements`, { signal }), [item.id, item.qty]);
+  const recentRows = recent.data?.items ?? [];
   const s = itemState(item);
   const v = stockValue(item);
   const need = reorderQty(Number(item.qty), Number(item.minQty));
@@ -311,7 +313,7 @@ export function ItemDrawer({ item, supplierName, onClose, onIn, onOut, onCount, 
   const sup = usage.data?.supplier?.name ?? supplierName;
   const lead = usage.data?.leadDays ?? item.leadDays ?? null;
   const print = () => {
-    const ok = printItemReport({ item, supplier: sup, leadDays: lead, recipes: (usage.data?.recipes ?? []).map((x) => x.productName), moves: recent.data ?? [] });
+    const ok = printItemReport({ item, supplier: sup, leadDays: lead, recipes: (usage.data?.recipes ?? []).map((x) => x.productName), moves: recentRows });
     if (!ok) toast({ tone: "warn", message: t("sales.print.blocked") });
   };
   const doDelete = async () => {
@@ -393,9 +395,9 @@ export function ItemDrawer({ item, supplierName, onClose, onIn, onOut, onCount, 
           <h3 class="inv-h">{t("inv.drawer.recent")}</h3>
           {recent.loading && !recent.data ? <Skeleton lines={3} /> : null}
           {recent.error ? <InlineAlert tone="danger">{t("inv.drawer.err")}</InlineAlert> : null}
-          {recent.data && recent.data.length === 0 ? <p class="inv-muted">{t("inv.drawer.recent.none")}</p> : null}
+          {recent.data && recentRows.length === 0 ? <p class="inv-muted">{t("inv.drawer.recent.none")}</p> : null}
           <ul class="inv-recent">
-            {(recent.data ?? []).slice(0, 8).map((m) => (
+            {recentRows.slice(0, 8).map((m) => (
               <li key={m.id}>
                 <StatusPill tone={m.movementType === "in" ? "success" : "warn"}>{t(m.movementType === "in" ? "inv.mv.type.in" : "inv.mv.type.out")}</StatusPill>
                 <strong>{fmt(m.qty)}</strong>

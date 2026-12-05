@@ -147,6 +147,20 @@ router.get("/warehouses/:id/movements", requireAuth, async (req, res, next) => {
   }
 });
 
+// GET /api/v1/inventory/:id/recent-movements — آخر حركات صنف واحد لدرج الصنف في شاشة المخزون.
+// بتحترم نطاق الدور (الإدارة: كل المخازن، غيرهم: مخازنهم بس)، فأمين المخزن مابيشوفش حركات مخزن مش بتاعه.
+router.get("/inventory/:id/recent-movements", requireAuth, async (req, res, next) => {
+  try {
+    const id = parseIdParam(req.params.id, res);
+    if (id === null) return;
+    const access = await readableWarehouses(req);
+    const out = await listMovements({ warehouseIds: access.all ? null : access.ids, itemId: id, before: null, limit: 8 });
+    res.json(out);
+  } catch (err) {
+    send(res, next, err);
+  }
+});
+
 // GET /api/v1/stock-movements/access — إيه اللي المستخدم ده يقدر يعمله في الحركات (الواجهة بتبني الشاشة عليه، والسيرفر هو الحَكَم)
 router.get("/stock-movements/access", requireAuth, async (req, res, next) => {
   try {
