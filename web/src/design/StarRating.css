@@ -1,0 +1,11 @@
+.stars { display: inline-flex; gap: 2px; direction: ltr; line-height: 1; }
+.stars--sm { font-size: var(--fs-md, 1rem); }
+.stars--md { font-size: 1.25rem; }
+.stars--input { font-size: 2rem; gap: var(--sp-1); }
+.stars__s { color: var(--c-border-1); background: none; border: 0; padding: 0; font: inherit; }
+.stars__s.is-on { color: var(--c-warn); }
+button.stars__s { cursor: pointer; border-radius: var(--r-sm, 4px); min-inline-size: 2.5rem; min-block-size: 2.5rem; }
+button.stars__s:hover:not(:disabled) { transform: scale(1.1); }
+button.stars__s:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+button.stars__s:disabled { cursor: default; opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { button.stars__s:hover:not(:disabled) { transform: none; } }

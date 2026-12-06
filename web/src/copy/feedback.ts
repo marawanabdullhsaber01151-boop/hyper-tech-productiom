@@ -1,0 +1,47 @@
+/** @format */
+// شكاوى وتقييمات العملاء بعد التسليم (خطوة 58): شاشة الموظفين.
+import { registerCopy } from "./registry";
+
+export const feedbackCopy = {
+  "fbk.title": "شكاوى وتقييمات العملاء",
+  "fbk.sub": "تقييم العميل لكل طلب بعد التسليم. أي تقييم منخفض بيفتح مهمة اتصال لمدير المبيعات، وبتتصعّد لو عدّى الموعد.",
+  "fbk.loadFail": "مقدرناش نحمّل التقييمات. جرّب تاني.",
+  "fbk.retry": "حاول تاني",
+  "fbk.more": "عرض المزيد",
+  "fbk.empty": "مفيش تقييمات لسه. أول ما عميل يقيّم طلب اتسلّم هتلاقيه هنا.",
+  "fbk.emptyLow": "مفيش شكاوى. كل التقييمات فوق الحد.",
+  "fbk.kpi.avg": "متوسط التقييم",
+  "fbk.kpi.count": "عدد التقييمات",
+  "fbk.kpi.low": "تقييمات منخفضة",
+  "fbk.kpi.none": "—",
+  "fbk.dist": "توزيع التقييمات",
+  "fbk.dist.row": "{n} نجوم: {c}",
+  "fbk.filter.all": "كل التقييمات",
+  "fbk.filter.low": "الشكاوى بس (منخفضة)",
+  "fbk.rule": "الحد: {s} نجوم أو أقل = شكوى. مهلة الاتصال {h} ساعة. التعديل من الإعدادات.",
+  "fbk.col.when": "التاريخ",
+  "fbk.col.company": "العميل",
+  "fbk.col.batch": "الطلب",
+  "fbk.col.stars": "التقييم",
+  "fbk.col.reasons": "الأسباب والتعليق",
+  "fbk.col.followup": "المتابعة",
+  "fbk.stars.label": "{n} من 5",
+  "fbk.by": "قيّمه {name}",
+  "fbk.reason.late": "تأخير في التسليم",
+  "fbk.reason.damaged": "بضاعة تالفة",
+  "fbk.reason.quantity": "كمية ناقصة أو غلط",
+  "fbk.reason.quality": "جودة المنتج",
+  "fbk.reason.packaging": "التغليف",
+  "fbk.reason.service": "التعامل والخدمة",
+  "fbk.fu.none": "مفيش شكوى",
+  "fbk.fu.waiting": "مستني الاتصال",
+  "fbk.fu.in_progress": "جاري الاتصال",
+  "fbk.fu.overdue": "متأخر",
+  "fbk.fu.done": "تم الاتصال",
+  "fbk.fu.cancelled": "اتلغت",
+  "fbk.fu.due": "الموعد {d}",
+  "fbk.fu.result": "النتيجة: {r}",
+  "fbk.tasks": "فتح المهمة",
+} as const;
+
+registerCopy(feedbackCopy);

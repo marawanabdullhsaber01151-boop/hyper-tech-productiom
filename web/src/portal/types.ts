@@ -100,6 +100,9 @@ export interface OrderBatch {
   createdAt: string;
   overallStatus: RollupStatus;
   items: OrderItem[];
+  /** 58: تقييم الطلب بعد التسليم (لو اتقيّم) وهل العضو ده يقدر يقيّم دلوقتي. */
+  feedback?: { stars: number; comment: string | null; createdAt: string } | null;
+  canRate?: boolean;
   review: { status: string; replyMessage: string | null; rejectReason: string | null; expectedDelivery: string | null } | null;
 }
 export interface Paged<T> {

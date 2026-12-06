@@ -11,6 +11,7 @@ import { api } from "../api";
 import { can } from "../session";
 import { loadCart, setCartQty } from "../cart";
 import type { OrderBatch, OrderItem, Paged } from "../types";
+import { OrderFeedback } from "./OrderFeedback";
 import { PriceInquiries } from "./PriceInquiries";
 import { PriceQuotes } from "./PriceQuotes";
 import { ListSkeleton, LoadError, ROLLUP_TONE, currentStepLabel, readQty, rollupLabel } from "./shared";
@@ -127,6 +128,7 @@ function BatchDrawer({ batch, onClose, onChanged }: { batch: OrderBatch | null; 
               </InlineAlert>
             ) : null}
             {again.error ? <InlineAlert tone="danger">{again.error.message}</InlineAlert> : null}
+            <OrderFeedback batch={batch} onDone={onChanged} />
             {batch.items.map((i) => (
               <Card key={i.id} class="pt-order">
                 <ItemBlock item={i} onCancel={setTarget} />

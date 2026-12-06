@@ -79,6 +79,8 @@ import {
   isCancellableStatus,
 } from "../lib/cancellation";
 import { writePortalAudit } from "../lib/portalAudit";
+import { eligibility as feedbackEligibility, memberMayRate } from "../lib/feedbackCore";
+import { feedbackOf } from "../lib/orderFeedback";
 import { activateWithAuthToken } from "../lib/activationFlow";
 import { sendSecurityAlert } from "../lib/channels/deliver";
 import { createSettingsResolver } from "../lib/portalSettings";
@@ -2060,10 +2062,17 @@ router.get(
             .where(inArray(portalOrderReviewsTable.batchRef, batchRefs))
         : [];
       const reviewByBatch = new Map(reviews.map((r) => [r.batchRef, r]));
+      const feedbackByBatch = await feedbackOf(db, customerId, batchRefs);
       const data = [...batchesMap.values()]
         .map((b) => ({
           batchRef: b.batchRef,
           createdAt: b.createdAt,
+          // 58: تقييم الطلب بعد التسليم. التقييم نفسه + هل العضو ده يقدر يقيّم دلوقتي (اتسلّم كله، ماتقيّمش، وليه صلاحية).
+          feedback: feedbackByBatch.get(b.batchRef) ?? null,
+          canRate:
+            !feedbackByBatch.has(b.batchRef) &&
+            feedbackEligibility(b.items.map((i) => i.workflowStatus)) === "ok" &&
+            memberMayRate({ canViewCompany: auth.can("orders.view_company"), canViewOwn: auth.can("orders.view_own"), memberId: auth.memberId, submitters: b.items.map((i) => i.submittedByMemberId ?? null) }),
           overallStatus: computeBatchRollupStatus({
             itemStatuses: b.items.map((i) => i.workflowStatus),
             hasReview: reviewByBatch.has(b.batchRef),

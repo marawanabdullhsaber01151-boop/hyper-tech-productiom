@@ -693,6 +693,30 @@ const DEFS: CheckDef[] = [
   },
 
   {
+    id: "feedback_callback_overdue",
+    group: "customers",
+    title: "شكاوى عملاء اتأخر الاتصال بيها",
+    run: async () => {
+      const r = await rows<{ company: string; batch: string; hours: number }>(sql`
+        SELECT c.company_name AS company, f.batch_ref AS batch, floor(extract(epoch FROM (now() - t.due_at)) / 3600)::int AS hours
+        FROM human_tasks t
+        JOIN order_feedback f ON f.task_id = t.id
+        JOIN portal_customers c ON c.id = f.company_id
+        WHERE t.kind = 'complaint_callback' AND t.status IN ('open', 'in_progress') AND t.due_at < now()
+        ORDER BY t.due_at LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "مفيش شكاوى متأخرة الاتصال بيها." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "شكوى", two: "شكوتين", few: "شكاوى", many: "شكوى" })} عملاء عدّى موعد الاتصال بيها ولسه ماتقفلتش.`,
+        action: "اتصل بالعميل وسجّل نتيجة المكالمة في المهمة. المهمة بتتصعّد للمدير التنفيذي تلقائيًا بعد التأخير.",
+        count: r.length,
+        examples: r.map((x) => `${x.company} (${x.batch}): متأخرة ${x.hours} ساعة`),
+        href: "/v2/staff/order-feedback",
+      };
+    },
+  },
+
+  {
     id: "sales_returns_stale",
     group: "stock",
     title: "مرتجعات عملاء معلّقة من فترة",

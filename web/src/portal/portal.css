@@ -152,3 +152,13 @@
 .pg-parts > div { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.75rem; border-inline-start: 3px solid var(--c-border-2); }
 .pg-parts dt { font-weight: 700; }
 .pg-parts dd { margin: 0; }
+
+/* تقييم الطلب بعد التسليم (58) */
+.pt-fb { display: grid; gap: var(--sp-3); }
+.pt-fb__title { margin: 0; font-size: var(--fs-md); }
+.pt-fb__row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.pt-fb__reasons { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.pt-fb__reasons legend { padding: 0; margin-block-end: var(--sp-2); font-size: var(--fs-sm); color: var(--c-text-2); }
+.pt-fb__chip { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3); border: 1px solid var(--c-border-1); border-radius: 999px; background: var(--c-surface-1); cursor: pointer; font-size: var(--fs-sm); min-block-size: 2.5rem; }
+.pt-fb__chip:has(input:checked) { border-color: var(--c-brand); background: var(--c-brand-soft); color: var(--c-brand-text); }
+.pt-fb__label { display: grid; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--c-text-2); }

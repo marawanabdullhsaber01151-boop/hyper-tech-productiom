@@ -54,7 +54,7 @@ export const SECTIONS: readonly PSection[] = [
   },
   {
     id: "orders", nav: "p.nav.orders", to: "/portal/orders", perm: ORDERS_VIEW, tips: 3,
-    steps: [s("1"), s("2"), s("3", ["orders.view_company"]), s("4"), s("5"), s("6", CANCEL), s("7", ["cart.use"]), s("8")],
+    steps: [s("1"), s("2"), s("3", ["orders.view_company"]), s("4"), s("5"), s("6", CANCEL), s("7", ["cart.use"]), s("8"), s("9")],
     parts: [
       p("tabOrders", "p.inq.tab.orders"), p("mine", "p.orders.scope.mine", ["orders.view_company"]), p("all", "p.orders.scope.all", ["orders.view_company"]),
       p("timeline", "p.orders.timeline"), p("cancel", "p.orders.cancel", CANCEL), p("reorder", "p.orders.reorder", ["cart.use"]), p("more", "p.orders.more"),

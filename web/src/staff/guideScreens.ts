@@ -21,6 +21,9 @@ export const SCREENS: readonly ScreenDef[] = [
     { id: "new", src: "qt:new" }, { id: "addLine", src: "qt:form.addLine" }, { id: "draft", src: "qt:form.saveDraft" },
     { id: "send", src: "qt:d.send" }, { id: "cancel", src: "qt:d.cancel" }, { id: "edit", src: "qt:d.edit" },
   ] },
+  { id: "orderFeedback", side: "staff", pages: ["order-feedback"], buttons: [
+    { id: "filterLow", src: "fbk:filter.low" }, { id: "tasks", src: "fbk:tasks" },
+  ] },
   { id: "contacts", side: "staff", pages: ["contacts"], buttons: [
     { id: "new", src: "con:new" }, { id: "import", src: "con:import" }, { id: "export", src: "con:export" },
     { id: "edit", src: "con:edit" }, { id: "dup", src: "con:dup.confirm" },

@@ -1,0 +1,15 @@
+.fbk-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--sp-3); }
+.fbk-kpi { display: grid; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--c-border-1); border-radius: var(--r-md); background: var(--c-surface-1); }
+.fbk-kpi__v { font-size: var(--fs-xl, 1.75rem); font-weight: 800; color: var(--c-text-1); }
+.fbk-kpi__l { font-size: var(--fs-sm); color: var(--c-text-2); }
+.fbk-dist { display: grid; gap: var(--sp-1); }
+.fbk-dist__row { display: grid; grid-template-columns: 4.5rem 1fr 2.5rem; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--c-text-2); }
+.fbk-dist__bar { block-size: 8px; border-radius: 999px; background: var(--c-surface-2); overflow: hidden; }
+.fbk-dist__fill { display: block; block-size: 100%; background: var(--c-warn); border-radius: inherit; }
+.fbk-dist__fill.is-low { background: var(--c-danger); }
+.fbk-toolbar { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: end; justify-content: space-between; }
+.fbk-muted { color: var(--c-text-3); font-size: var(--fs-sm); }
+.fbk-reasons { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-block-end: var(--sp-1); }
+.fbk-comment { margin: 0; line-height: 1.7; }
+.fbk-fu { display: grid; gap: var(--sp-1); justify-items: start; }
+.fbk-seg { display: inline-flex; gap: var(--sp-1); flex-wrap: wrap; }
