@@ -8,6 +8,7 @@
  * بالحالة الأولى "awaiting_operations_claim" عشان كل سطر يعدّي من بوابة
  * مدير التشغيل الذرية قبل ما يبدأ مسار الإنتاج.
  */
+import { recipeSellableToCustomer } from "../lib/recipeVisibility";
 import { Router, Request, Response, NextFunction } from "express";
 import { addActivationEvent } from "../lib/activationEvents";
 import { and, asc, eq, desc, sql, inArray, gt, gte, isNull, ne, count, or } from "drizzle-orm";
@@ -1762,7 +1763,7 @@ router.post(
             isActive: bomRecipesTable.isActive,
           })
           .from(bomRecipesTable)
-          .where(eq(bomRecipesTable.id, data.bomRecipeId))
+          .where(and(eq(bomRecipesTable.id, data.bomRecipeId), recipeSellableToCustomer()))
           .limit(1);
         if (!recipe?.isActive) {
           throw Object.assign(new Error("المنتج غير موجود في الكتالوج الحالي"), {
@@ -1896,6 +1897,7 @@ router.post(
           and(
             eq(bomRecipesTable.id, bomRecipeId),
             eq(bomRecipesTable.isActive, true),
+            recipeSellableToCustomer(),
           ),
         )
         .limit(1);
@@ -2200,7 +2202,7 @@ router.get(
           foundationItemsTable,
           eq(foundationItemsTable.id, bomRecipesTable.foundationItemId),
         )
-        .where(eq(bomRecipesTable.isActive, true))
+        .where(and(eq(bomRecipesTable.isActive, true), recipeSellableToCustomer()))
         .groupBy(
           bomRecipesTable.id,
           bomRecipesTable.productCode,
@@ -2284,7 +2286,7 @@ router.get(
         .select()
         .from(bomRecipesTable)
         .where(
-          and(eq(bomRecipesTable.id, id), eq(bomRecipesTable.isActive, true)),
+          and(eq(bomRecipesTable.id, id), eq(bomRecipesTable.isActive, true), recipeSellableToCustomer()),
         )
         .limit(1);
       if (!recipe) {
@@ -2622,6 +2624,7 @@ router.post(
               and(
                 eq(bomRecipesTable.id, item.bomRecipeId),
                 eq(bomRecipesTable.isActive, true),
+                recipeSellableToCustomer(),
               ),
             )
             .limit(1);

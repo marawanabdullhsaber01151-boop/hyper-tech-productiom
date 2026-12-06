@@ -165,6 +165,8 @@ export const productionWorkflowOrdersTable = pgTable(
 
     // ─── التسليم النهائي (مدير الإنتاج) ─────────────────────────────────────
     deliveryType: text("delivery_type"), // customer / warehouse
+    // W6: customer (أمر عميل، الافتراضي) | internal_wip (أمر داخلي لمنتج وسيط: مالوش عميل ومابيتسلّمش للعميل)
+    orderKind: text("order_kind").notNull().default("customer"),
     deliveryNotes: text("delivery_notes"),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     deliveredById: integer("delivered_by_id"),
@@ -257,6 +259,16 @@ export const createWorkflowOrderSchema = z.object({
   priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
   neededBy: z.string().min(1, "تاريخ التسليم مطلوب"),
   notes: z.string().optional().nullable(),
+});
+
+/** W6: أمر إنتاج داخلي لمنتج وسيط: من غير عميل ولا أمر بيع. */
+export const createInternalOrderSchema = z.object({
+  qty: z.string().min(1, "الكمية مطلوبة"),
+  unit: z.string().default("وحدة"),
+  bomRecipeId: z.number({ required_error: "لازم تختار منتج وسيط له وصفة تصنيع" }),
+  priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
+  neededBy: z.string().min(1, "التاريخ المطلوب مطلوب"),
+  notes: z.string().max(1000).optional().nullable(),
 });
 
 export const supervisorAcceptSchema = z.object({

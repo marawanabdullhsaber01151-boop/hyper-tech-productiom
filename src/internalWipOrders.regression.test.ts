@@ -1,0 +1,48 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+
+describe("W6: أوامر الإنتاج الداخلية للمنتجات الوسيطة", () => {
+  const mig = read("migrations/0120_internal_wip_orders.sql");
+  const wf = read("src/routes/production-workflow.ts");
+  const portal = read("src/routes/portal.ts");
+  const req = read("src/routes/production-requests.ts");
+  const schema = read("src/db/schema/production-workflow.ts");
+
+  it("الهجرة: عمود النوع وقيد الشكل (مالوش عميل ولا أمر بيع ولا تسليم للعميل) وفهرس وتراجع", () => {
+    expect(mig).toContain("ADD COLUMN IF NOT EXISTS \"order_kind\" text NOT NULL DEFAULT 'customer'");
+    expect(mig).toContain("CHECK (\"order_kind\" IN ('customer', 'internal_wip'))");
+    expect(mig).toMatch(/production_wf_internal_wip_shape[\s\S]*portal_customer_id" IS NULL AND "sales_order_id" IS NULL AND "delivery_type" IS DISTINCT FROM 'customer'/);
+    expect(mig).toContain("production_wf_order_kind_idx");
+    expect(mig).toContain("Rollback");
+    expect(schema).toContain('orderKind: text("order_kind").notNull().default("customer")');
+  });
+  it("كل مسار بوابة بيقرا وصفة أو بيكتبها بيستبعد الوسيط (كتالوج، تفاصيل، سلة، أمنيات، طلب)", () => {
+    expect(portal.split("recipeSellableToCustomer()").length - 1).toBe(5);
+  });
+  it("أمر العميل مابيتعملش لوصفة وسيط، والأمر الداخلي لوصفة وسيط بس", () => {
+    expect(wf).toContain("RECIPE_NOT_FOR_CUSTOMER");
+    expect(wf).toContain("RECIPE_NOT_WIP");
+    expect(wf).toMatch(/"\/production-workflow\/internal",\s*requireAuth,\s*requireRole\(\.\.\.WIP_ORDER_CREATE_ROLES\)/);
+  });
+  it("المسارات الثابتة قبل /:id", () => {
+    const i = wf.indexOf('"/production-workflow/internal"');
+    const r = wf.indexOf('"/production-workflow/recipes"');
+    const first = wf.indexOf('router.get(\n  "/production-workflow/:id",');
+    expect(i).toBeGreaterThan(0);
+    expect(r).toBeGreaterThan(0);
+    expect(i).toBeLessThan(first);
+    expect(r).toBeLessThan(first);
+  });
+  it("التسليم: الأمر الداخلي للمخزن بس قبل أي انتقال", () => {
+    const g = wf.indexOf("INTERNAL_ORDER_WAREHOUSE_ONLY");
+    const t = wf.indexOf('"delivery_pending_customer"\n        : "delivery_pending_warehouse"');
+    expect(g).toBeGreaterThan(0);
+    expect(g).toBeLessThan(t);
+  });
+  it("طلب الإنتاج لوصفة وسيط بيتحوّل لأمر داخلي", () => {
+    expect(req).toContain('kindRow?.itemType === WIP_ITEM_TYPE ? "internal_wip" : "customer"');
+    expect(req).toMatch(/workflowStatus: "awaiting_operations_claim",\s*orderKind,/);
+  });
+});

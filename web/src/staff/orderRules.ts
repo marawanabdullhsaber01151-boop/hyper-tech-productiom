@@ -8,6 +8,8 @@ export const ORDER_VIEW_ROLES = [
 ] as const;
 /** نفس POST /production-workflow (اللي يقدر يشوف القايمة منهم). */
 export const ORDER_CREATE_ROLES = ["chairman", "executive_manager", "hr", "hr_manager"] as const;
+/** نفس WIP_ORDER_CREATE_ROLES في السيرفر (POST /production-workflow/internal): أمر داخلي لمنتج وسيط. */
+export const WIP_ORDER_CREATE_ROLES = ["chairman", "executive_manager", "operations_manager", "production_manager"] as const;
 export const ORDER_RECEIVE_ROLES = ["chairman", "executive_manager", "operations_manager", "production_manager"] as const;
 export const ORDER_DELIVER_ROLES = ORDER_RECEIVE_ROLES;
 /** نفس صلاحية productionWorkflow.cancel الافتراضية. */
@@ -75,6 +77,7 @@ export const canEditNeededBy = (userId: number | undefined, order: OrderLike) =>
   userId !== undefined && order.createdById === userId && !has(FINAL_STATUSES, order.workflowStatus);
 
 export const canCreateOrder = (role: string) => has(ORDER_CREATE_ROLES, role);
+export const canCreateInternalOrder = (role: string) => has(WIP_ORDER_CREATE_ROLES, role);
 export const canViewOrders = (role: string) => has(ORDER_VIEW_ROLES, role);
 
 /** الحالات اللي «الدور بتاعها» مسؤول عنها، لفلتر «ينتظر إجراءك» (حتى لو إجراءاتها في شاشات تانية). */
@@ -175,5 +178,16 @@ export function createError(
   if (phone && phone.replace(/\D/g, "").length < 7) return "phone";
   const email = (v.email ?? "").trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "email";
+  return null;
+}
+
+export type InternalErrorKind = "recipe" | "qty" | "date" | "datePast";
+/** تحقق أمر داخلي لمنتج وسيط: منتج وكمية وتاريخ مطلوب (مش في الماضي)، من غير عميل. */
+export function internalOrderError(v: { recipeId: string; qty: string; neededBy: string }, today: string = cairoToday()): InternalErrorKind | null {
+  if (!v.recipeId) return "recipe";
+  const qty = v.qty.trim();
+  if (!CREATE_QTY_RE.test(qty) || Number(qty) <= 0) return "qty";
+  if (!v.neededBy || !isRealDate(v.neededBy)) return "date";
+  if (v.neededBy < today) return "datePast";
   return null;
 }

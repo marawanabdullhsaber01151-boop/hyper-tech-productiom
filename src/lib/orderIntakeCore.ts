@@ -67,3 +67,30 @@ export function checkOrderCreate(
   }
   return { ok: true };
 }
+
+// ─── W6: أمر إنتاج داخلي لمنتج وسيط (تحت التشغيل) ───────────────────────────────────────────────
+export const ORDER_KINDS = ["customer", "internal_wip"] as const;
+export type OrderKind = (typeof ORDER_KINDS)[number];
+/** أنشئ أمر داخلي للمنتج الوسيط: التشغيل والإنتاج والإدارة (مش الموارد البشرية: دي بوابة العميل). */
+export const WIP_ORDER_CREATE_ROLES = ["operations_manager", "production_manager", "executive_manager", "chairman"] as const;
+/** نوع صنف البيانات الأساسية اللي وصفته «وسيط». */
+export const WIP_ITEM_TYPE = "wip";
+
+export type InternalOrderCode = "QTY_INVALID" | "DATE_INVALID" | "DATE_IN_PAST";
+export type InternalOrderCheck = { ok: true } | { ok: false; code: InternalOrderCode; message: string };
+
+/** نفس حدود أمر العميل (كمية موجبة بـ3 خانات، تاريخ حقيقي مش في الماضي) من غير اسم عميل أو موبايل. */
+export function checkInternalOrder(input: { qty: string; neededBy: string }, today: string = cairoToday()): InternalOrderCheck {
+  const qty = input.qty.trim();
+  if (!QTY_RE.test(qty) || Number(qty) <= 0) return { ok: false, code: "QTY_INVALID", message: "الكمية لازم تكون رقمًا أكبر من صفر (حتى 3 خانات عشرية)" };
+  const date = input.neededBy.trim();
+  if (!isRealDate(date)) return { ok: false, code: "DATE_INVALID", message: "التاريخ المطلوب غير صحيح" };
+  if (date < today) return { ok: false, code: "DATE_IN_PAST", message: "التاريخ المطلوب لا يمكن أن يكون في الماضي" };
+  return { ok: true };
+}
+
+/** أمر الوسيط الداخلي بيتسلّم للمخزن بس؛ أمر العميل مفيهوش قيد هنا (القواعد القديمة زي ما هي). */
+export const deliveryTypeAllowed = (kind: string, deliveryType: string): boolean => kind !== "internal_wip" || deliveryType === "warehouse";
+
+/** هل وصفة (نوع صنفها في البيانات الأساسية) تتباع للعميل؟ الوسيط لأ. الوصفة غير المربوطة (قديمة) بتفضل متاحة. */
+export const customerSellableItemType = (itemType: string | null | undefined): boolean => itemType !== WIP_ITEM_TYPE;

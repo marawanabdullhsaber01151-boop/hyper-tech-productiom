@@ -18,6 +18,7 @@ import { db } from "../db";
 import {
   productionWorkflowOrdersTable,
   createWorkflowOrderSchema,
+  createInternalOrderSchema,
   receiveOrderSchema,
   changeNeededBySchema,
   warehouseWorkflowActionSchema,
@@ -49,7 +50,7 @@ import { SOURCE_MESSAGES, pickSource, suggestSource, visibleCandidates } from ".
 import { rawCandidates } from "../lib/productionSources";
 import { warehouseScopeOf } from "../lib/warehouseScope";
 import { inScope } from "../lib/warehouseAccess";
-import { ORDER_CREATE_ROLES, checkOrderCreate } from "../lib/orderIntakeCore";
+import { ORDER_CREATE_ROLES, WIP_ITEM_TYPE, WIP_ORDER_CREATE_ROLES, checkInternalOrder, checkOrderCreate, customerSellableItemType, deliveryTypeAllowed } from "../lib/orderIntakeCore";
 import {
   buildProductionOrderSnapshot,
   hashProductionSnapshot,
@@ -474,19 +475,133 @@ router.get(
 
 // GET /production-workflow/recipes — وصفات التصنيع النشطة لشاشة إنشاء أمر إنتاج.
 // أدوار الإنشاء (مثل المدير التنفيذي) مش كلها عندها صلاحية قراءة /bom، فده مسار خفيف (اسم وكود بس).
+// ?kind=wip بيرجّع وصفات المنتجات الوسيطة بس (لأمر داخلي)؛ الافتراضي وصفات المنتجات اللي بتتباع للعميل (من غير الوسيط).
 // لازم يتسجل قبل "/production-workflow/:id".
 router.get(
   "/production-workflow/recipes",
   requireAuth,
-  requireRole("hr", "hr_manager", "sales_manager", "executive_manager", "chairman", "production_manager"),
-  async (_req: Request, res: Response, next: NextFunction) => {
+  requireRole("hr", "hr_manager", "sales_manager", "executive_manager", "chairman", "production_manager", "operations_manager"),
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const wip = req.query.kind === "wip";
+      if (wip && !(WIP_ORDER_CREATE_ROLES as readonly string[]).includes(req.user!.role)) {
+        res.status(403).json({ error: { message: "غير مسموح" } });
+        return;
+      }
+      const isWip = sql`exists (select 1 from foundation_items fi where fi.id = ${bomRecipesTable.foundationItemId} and fi.item_type = ${WIP_ITEM_TYPE})`;
       const recipes = await db
         .select({ id: bomRecipesTable.id, productName: bomRecipesTable.productName, productCode: bomRecipesTable.productCode })
         .from(bomRecipesTable)
-        .where(eq(bomRecipesTable.isActive, true))
+        .where(and(eq(bomRecipesTable.isActive, true), wip ? isWip : sql`not ${isWip}`))
         .orderBy(bomRecipesTable.productName);
       res.json({ data: recipes });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /production-workflow/internal — أمر إنتاج داخلي لمنتج وسيط (تحت التشغيل) (W6).
+// من غير عميل ولا أمر بيع، بيتسلّم للمخزن بس، ووصفته لازم تكون لصنف «وسيط» في البيانات الأساسية.
+router.post(
+  "/production-workflow/internal",
+  requireAuth,
+  requireRole(...WIP_ORDER_CREATE_ROLES),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = createInternalOrderSchema.parse(req.body);
+      const user = req.user!;
+      const intake = checkInternalOrder(data);
+      if (!intake.ok) {
+        res.status(400).json({ error: { code: intake.code, message: intake.message } });
+        return;
+      }
+      const [recipe] = await db.select().from(bomRecipesTable).where(eq(bomRecipesTable.id, data.bomRecipeId)).limit(1);
+      if (!recipe || !recipe.isActive) {
+        res.status(400).json({ error: { code: "RECIPE_NOT_FOUND", message: "وصفة التصنيع المختارة غير موجودة" } });
+        return;
+      }
+      const itemRow = recipe.foundationItemId
+        ? (await db.execute(sql`select item_type as "itemType" from foundation_items where id = ${recipe.foundationItemId}`)).rows[0] as { itemType: string } | undefined
+        : undefined;
+      if (itemRow?.itemType !== WIP_ITEM_TYPE) {
+        res.status(400).json({ error: { code: "RECIPE_NOT_WIP", message: "الأمر الداخلي للمنتجات الوسيطة (تحت التشغيل) بس. منتج العميل بيتعمل له أمر من طلب العميل." } });
+        return;
+      }
+      const order = await db.transaction(async (tx) => {
+        const orderNumber = await generateWorkflowOrderNumber(tx);
+        const snapshot = buildProductionOrderSnapshot({
+          productName: recipe.productName,
+          bomRecipeId: recipe.id,
+          qty: data.qty,
+          unit: data.unit,
+          neededBy: data.neededBy,
+          priority: data.priority,
+          customerRequirement: { internal: "wip" },
+          bom: recipe,
+        });
+        const [inserted] = await tx
+          .insert(productionWorkflowOrdersTable)
+          .values({
+            orderNumber,
+            workflowStatus: "awaiting_operations_claim",
+            orderKind: "internal_wip",
+            canonicalSourceType: "internal_wip",
+            canonicalSourceRevision: 1,
+            sourceReference: orderNumber,
+            productSnapshot: snapshot.product,
+            bomSnapshot: snapshot.product.bom,
+            routingSnapshot: snapshot.product.routing,
+            customerRequirementSnapshot: snapshot.customerRequirement,
+            quantitySnapshot: snapshot.quantity,
+            dueDateSnapshot: snapshot.dueDate,
+            prioritySnapshot: snapshot.priority,
+            snapshotHash: hashProductionSnapshot(snapshot),
+            productName: recipe.productName,
+            qty: data.qty,
+            unit: data.unit,
+            bomRecipeId: recipe.id,
+            customerName: "إنتاج داخلي (تحت التشغيل)",
+            orderSource: "direct",
+            priority: data.priority,
+            neededBy: data.neededBy,
+            notes: data.notes ?? null,
+            createdById: user.userId,
+            createdByName: user.username,
+            createdByKind: "staff",
+          })
+          .returning();
+        await writeAuditEvent({
+          executor: tx,
+          actorUserId: user.userId,
+          actorName: user.username,
+          actionKey: "production_workflow.create_internal_wip",
+          resourceType: "production_workflow_order",
+          resourceId: inserted.id,
+          beforeData: null,
+          afterData: { workflowStatus: inserted.workflowStatus, orderNumber: inserted.orderNumber, orderKind: "internal_wip" },
+        });
+        await recordProductionTransitionEvent(tx, {
+          workflowOrderId: inserted.id,
+          revision: inserted.lifecycleRevision,
+          fromStatus: null,
+          toStatus: inserted.workflowStatus,
+          actionKey: "production_workflow.create_internal_wip",
+          actorUserId: user.userId,
+          actorName: user.username,
+          source: "api",
+          metadata: { sourceType: "internal_wip" },
+        });
+        return inserted;
+      });
+      await notifyRole("operations_manager", {
+        type: "operations_line_awaiting_claim",
+        title: `أمر إنتاج داخلي (منتج وسيط) ينتظر استلام مدير التشغيل — ${priorityLabel(data.priority)}`,
+        body: `أمر داخلي "${recipe.productName}" (${data.qty} ${data.unit}) — رقم ${order.orderNumber}. بيتسلّم للمخزن (تحت التشغيل).`,
+        referenceType: "production_workflow",
+        referenceId: order.id,
+      });
+      res.status(201).json({ message: `تم إنشاء أمر الإنتاج الداخلي رقم ${order.orderNumber} بنجاح.`, data: order });
     } catch (err) {
       next(err);
     }
@@ -568,6 +683,14 @@ router.post(
             message: "وصفة التصنيع المختارة غير موجودة",
           },
         });
+        return;
+      }
+
+      const recipeItem = recipe.foundationItemId
+        ? (await db.execute(sql`select item_type as "itemType" from foundation_items where id = ${recipe.foundationItemId}`)).rows[0] as { itemType: string } | undefined
+        : undefined;
+      if (!customerSellableItemType(recipeItem?.itemType)) {
+        res.status(400).json({ error: { code: "RECIPE_NOT_FOR_CUSTOMER", message: "ده منتج وسيط (تحت التشغيل) ومابيتباعش للعميل. اعمل له أمر إنتاج داخلي." } });
         return;
       }
 
@@ -1953,6 +2076,10 @@ router.patch(
         return;
       }
 
+      if (!deliveryTypeAllowed(existing.orderKind, data.deliveryType)) {
+        res.status(409).json({ error: { code: "INTERNAL_ORDER_WAREHOUSE_ONLY", message: "الأمر الداخلي لمنتج وسيط بيتسلّم للمخزن بس" } });
+        return;
+      }
       const newStatus =
         data.deliveryType === "customer" ?
           "delivery_pending_customer"

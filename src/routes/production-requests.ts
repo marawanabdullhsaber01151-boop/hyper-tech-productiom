@@ -2,6 +2,7 @@
 
 import { Router, Request, Response, NextFunction } from "express";
 import { eq, desc, sql, and } from "drizzle-orm";
+import { WIP_ITEM_TYPE } from "../lib/orderIntakeCore";
 import { db } from "../db";
 import {
   productionRequestsTable,
@@ -507,11 +508,17 @@ router.patch(
             reason: locked.reason ?? null,
           },
         });
+        // W6: طلب إنتاج لوصفة منتج وسيط = أمر داخلي (مابيتسلّمش للعميل)
+        const kindRow = locked.bomRecipeId
+          ? ((await tx.execute(sql`select f.item_type as "itemType" from bom_recipes r join foundation_items f on f.id = r.foundation_item_id where r.id = ${locked.bomRecipeId}`)).rows[0] as { itemType: string } | undefined)
+          : undefined;
+        const orderKind = kindRow?.itemType === WIP_ITEM_TYPE ? "internal_wip" : "customer";
         const [workflowOrder] = await tx
           .insert(productionWorkflowOrdersTable)
           .values({
             orderNumber: await generateWorkflowOrderNumber(tx),
             workflowStatus: "awaiting_operations_claim",
+            orderKind,
             canonicalSourceType: "production_request",
             canonicalSourceId: locked.id,
             canonicalSourceRevision: 1,

@@ -10,10 +10,12 @@ import { Plus, RefreshCw } from "../design/icons";
 import { formatDate, formatDateTime, formatNumber } from "../lib/format";
 import { MaterialsDialog } from "./ProductionMaterials";
 import { QtyCell } from "./QtyCell";
+import { InternalOrderDialog } from "./ProductionInternalOrder";
 import { OrderNotes } from "./ProductionNotes";
 import { canReadNotes, hoursLabel, stalledMap, type StalledRow } from "./oversightCore";
 import {
   ORDER_PRIORITIES,
+  canCreateInternalOrder,
   canCreateOrder,
   canEditNeededBy,
   cairoToday,
@@ -52,6 +54,8 @@ export interface OrderRow {
   customerEmail?: string | null;
   bomRecipeId?: number | null;
   orderSource?: string | null;
+  /** customer (أمر عميل) | internal_wip (أمر داخلي لمنتج وسيط). */
+  orderKind?: string;
   orderDetails?: string | null;
   productionLine?: string | null;
   startDate?: string | null;
@@ -89,6 +93,7 @@ export function ProductionOrders() {
   const [open, setOpen] = useState<OrderRow | null>(null);
   const [noteFor, setNoteFor] = useState<OrderRow | null>(null);
   const [creating, setCreating] = useState<OrderRow | boolean>(false);
+  const [creatingInternal, setCreatingInternal] = useState(false);
   const [dialog, setDialog] = useState<{ row: OrderRow; kind: OrderAction | "due" } | null>(null);
   const list = useQuery((signal) => api.get<OrderRow[]>("/production-workflow", { signal }), []);
   const seeStalled = canReadNotes(role);
@@ -99,7 +104,7 @@ export function ProductionOrders() {
   const d = today();
   const q = search.trim();
   const rows = all.filter((r) => {
-    if (filter === "stalled" ? !stalled.has(r.id) : filter === "mine" ? !isWaitingForRole(role, r.workflowStatus) : filter && r.workflowStatus !== filter) return false;
+    if (filter === "internal" ? r.orderKind !== "internal_wip" : filter === "stalled" ? !stalled.has(r.id) : filter === "mine" ? !isWaitingForRole(role, r.workflowStatus) : filter && r.workflowStatus !== filter) return false;
     if (!q) return true;
     return [r.orderNumber, r.productName, r.customerName ?? ""].some((x) => x.includes(q));
   });
@@ -114,6 +119,7 @@ export function ProductionOrders() {
       <div class="prd-status">
         <span>{r.productName}</span>
         <StatusPill tone={PRIO_TONE[r.priority] ?? "neutral"}>{prioLabel(r.priority)}</StatusPill>
+        {r.orderKind === "internal_wip" ? <StatusPill tone="info">{t("prd.wip.badge")}</StatusPill> : null}
         {r.orderSource === "website" ? <StatusPill tone="info">{t("prd.ord.src.website")}</StatusPill> : null}
         {r.paymentTerms && r.paymentTerms !== "cash" ? <StatusPill tone="neutral">{t("common.terms.label", { terms: t(`common.terms.${r.paymentTerms}` as CopyKey) })}</StatusPill> : null}
       </div>
@@ -165,6 +171,7 @@ export function ProductionOrders() {
           options={[
             { value: "", label: t("prd.ord.filter.all") },
             { value: "mine", label: `${t("prd.ord.filter.mine")} (${formatNumber(mine)})` },
+            { value: "internal", label: `${t("prd.wip.filter")} (${formatNumber(all.filter((r) => r.orderKind === "internal_wip").length)})` },
             ...(seeStalled ? [{ value: "stalled", label: `${t("prd.stall.filter")} (${formatNumber(stalled.size)})` }] : []),
             ...Object.keys(counts).map((s) => ({ value: s, label: `${statusLabel(s)} (${formatNumber(counts[s] ?? 0)})` })),
           ]}
@@ -173,11 +180,13 @@ export function ProductionOrders() {
         <Input aria-label={t("prd.ord.search")} placeholder={t("prd.ord.search")} value={search} onInput={(e) => setSearch(val(e))} />
         <Button variant="ghost" icon={RefreshCw} onClick={() => void refresh()}>{t("prd.ord.refresh")}</Button>
         {canCreateOrder(role) ? <Button icon={Plus} onClick={() => setCreating(true)}>{t("prd.ord.new")}</Button> : null}
+        {canCreateInternalOrder(role) ? <Button variant="secondary" icon={Plus} onClick={() => setCreatingInternal(true)}>{t("prd.wip.new")}</Button> : null}
       </div>
       {list.error ? <InlineAlert tone="danger" title={t("prd.err")} action={<Button size="sm" variant="secondary" onClick={() => void refresh()}>{t("common.retry")}</Button>}>{list.error.message}</InlineAlert> : null}
       <DataTable columns={columns} rows={rows} rowKey={(r) => r.id} caption={t("prd.ord.caption")} loading={list.loading} empty={<EmptyState title={t("prd.ord.empty")} compact />} />
       {open ? <OrderDetail row={open} role={role} stalledRow={stalled.get(open.id)} userId={user?.id} onClose={() => setOpen(null)} onDuplicate={canCreateOrder(role) ? () => { const row = open; setOpen(null); setCreating(row); } : undefined} onAction={(kind) => { const row = open; setOpen(null); setDialog({ row, kind }); }} /> : null}
       {creating ? <NewOrderDialog initial={typeof creating === "object" ? creating : undefined} known={all} onClose={() => setCreating(false)} onDone={async () => { setCreating(false); await refresh(); }} /> : null}
+      {creatingInternal ? <InternalOrderDialog onClose={() => setCreatingInternal(false)} onDone={async () => { setCreatingInternal(false); await refresh(); }} /> : null}
       {noteFor ? <Dialog open onClose={() => setNoteFor(null)} title={t("prd.note.quickTitle", { no: noteFor.orderNumber })} footer={<Button variant="ghost" onClick={() => setNoteFor(null)}>{t("common.close")}</Button>}><OrderNotes orderId={noteFor.id} role={role} /></Dialog> : null}
       {dialog?.kind === "decide" ? <MaterialsDialog row={dialog.row} role={role} onClose={() => setDialog(null)} onDone={async () => { setDialog(null); await refresh(); }} /> : null}
       {dialog && dialog.kind !== "decide" ? <OrderDialog row={dialog.row} kind={dialog.kind} onClose={() => setDialog(null)} onDone={async () => { setDialog(null); await refresh(); }} /> : null}
@@ -264,7 +273,8 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
   const [operational, setOp] = useState("running");
   const [pendingReason, setPending] = useState("");
   const [reason, setReason] = useState("");
-  const [deliveryType, setType] = useState("customer");
+  const internal = row.orderKind === "internal_wip";
+  const [deliveryType, setType] = useState(internal ? "warehouse" : "customer");
   const [notes, setNotes] = useState("");
   const [due, setDue] = useState(row.neededBy?.slice(0, 10) ?? "");
   const [pqty, setPqty] = useState("");
@@ -338,7 +348,8 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
         ) : null}
         {kind === "deliver" ? (
           <>
-            <Field label={t("prd.ord.v.type")}><Select value={deliveryType} options={[{ value: "customer", label: t("prd.ord.v.customer") }, { value: "warehouse", label: t("prd.ord.v.warehouse") }]} onChange={(e) => setType(val(e))} /></Field>
+            <Field label={t("prd.ord.v.type")}><Select value={deliveryType} options={internal ? [{ value: "warehouse", label: t("prd.ord.v.warehouse") }] : [{ value: "customer", label: t("prd.ord.v.customer") }, { value: "warehouse", label: t("prd.ord.v.warehouse") }]} onChange={(e) => setType(val(e))} /></Field>
+            {internal ? <p class="prd-muted">{t("prd.wip.deliverNote")}</p> : null}
             <Field label={t("prd.ord.v.notes")}><Textarea rows={2} maxLength={300} value={notes} onInput={(e) => setNotes(val(e))} /></Field>
           </>
         ) : null}
