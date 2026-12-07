@@ -15,6 +15,7 @@ export const EXTERNAL_NOTICE_TYPES: readonly string[] = [
   "workflow_delivery_pending",
   "workflow_delivered",
   "workflow_cancelled",
+  "safety_notice",
 ];
 
 export function isExternalNotice(type: string): boolean {

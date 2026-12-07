@@ -717,6 +717,30 @@ const DEFS: CheckDef[] = [
   },
 
   {
+    id: "safety_ack_overdue",
+    group: "customers",
+    title: "عملاء ماأقرّوش بإشعار سلامة في المهلة",
+    run: async () => {
+      const r = await rows<{ company: string; lot: string; hours: number }>(sql`
+        SELECT c.company_name AS company, n.lot_number AS lot, floor(extract(epoch FROM (now() - r.ack_due_at)) / 3600)::int AS hours
+        FROM safety_notice_recipients r
+        JOIN safety_notices n ON n.id = r.notice_id
+        JOIN portal_customers c ON c.id = r.company_id
+        WHERE n.status = 'sent' AND r.status = 'pending' AND r.ack_due_at < now()
+        ORDER BY r.ack_due_at LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل العملاء أقرّوا بإشعارات السلامة في مهلتها." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "عميل", two: "عميلين", few: "عملاء", many: "عميل" })} ماأقرّش بإشعار سلامة أو استدعاء في المهلة.`,
+        action: "اتصل بالعميل وتأكد إنه استلم الإشعار، وسجّل النتيجة في مهمة المتابعة. الاستدعاء مايتقفلش وفيه عميل ما أقرّش.",
+        count: r.length,
+        examples: r.map((x) => `${x.company} (تشغيلة ${x.lot}): متأخر ${x.hours} ساعة`),
+        href: "/v2/staff/safety-notices",
+      };
+    },
+  },
+
+  {
     id: "sales_returns_stale",
     group: "stock",
     title: "مرتجعات عملاء معلّقة من فترة",
