@@ -28,6 +28,23 @@ export async function ensureWipInventoryItem(tx: Tx, foundationItemId: number): 
     await tx.update(inventoryItemsTable).set({ category: WIP_INVENTORY_CATEGORY, updatedAt: new Date() }).where(eq(inventoryItemsTable.id, existing.id));
     return existing.id;
   }
+  // كود الصنف فريد في المخزون: لو فيه صنف مخزون بنفس الكود (اتعمل قبل كده من غير ربط) بنربطه بدل ما الإدخال يقع بتعارض الكود
+  const [sameCode] = await tx
+    .select({ id: inventoryItemsTable.id, category: inventoryItemsTable.category, qty: inventoryItemsTable.qty, foundationItemId: inventoryItemsTable.foundationItemId })
+    .from(inventoryItemsTable)
+    .where(eq(inventoryItemsTable.code, item.code))
+    .for("update")
+    .limit(1);
+  if (sameCode) {
+    if (sameCode.foundationItemId !== null && sameCode.foundationItemId !== foundationItemId) {
+      throw Object.assign(new Error(`كود «${item.code}» مستخدم في صنف مخزون تاني مربوط بصنف مختلف. صحّح الكود أو الربط الأول.`), { status: 409, code: "WIP_ITEM_CODE_TAKEN" });
+    }
+    if (sameCode.category !== WIP_INVENTORY_CATEGORY && Number(sameCode.qty) !== 0) {
+      throw Object.assign(new Error(`صنف المخزون بكود «${item.code}» فئته «${sameCode.category}» وعليه رصيد. صحّح الفئة لـ«وسيط» من المخزون الأول.`), { status: 409, code: "WIP_ITEM_WRONG_CATEGORY" });
+    }
+    await tx.update(inventoryItemsTable).set({ category: WIP_INVENTORY_CATEGORY, foundationItemId, updatedAt: new Date() }).where(eq(inventoryItemsTable.id, sameCode.id));
+    return sameCode.id;
+  }
   const [created] = await tx
     .insert(inventoryItemsTable)
     .values({ code: item.code, name: item.name, category: WIP_INVENTORY_CATEGORY, unit: item.baseUnit, foundationItemId, minQty: item.minStock ?? "0" })

@@ -82,6 +82,8 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // Phase 0: business numbering is serialized by a locked database sequence row.
 /** ترقيم الأوامر الداخلية للمنتجات الوسيطة (WPO-) منفصل عن أوامر العميل (PO-). */
 export async function generateInternalOrderNumber(tx: Transaction): Promise<string> {
+  // الهجرة 0121 بتزرع التسلسل، وده تأمين لو اتأخرت: نفس الصف بنفس القيم ومفيش أثر لو موجود
+  await tx.execute(sql`insert into phase0_number_sequences (sequence_key, prefix, next_value, padding) values ('wip_production_order', 'WPO-', 1, 6) on conflict (sequence_key) do nothing`);
   return nextPhase0Number(tx, "wip_production_order");
 }
 

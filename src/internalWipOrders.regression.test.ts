@@ -50,6 +50,8 @@ describe("W6: أوامر الإنتاج الداخلية للمنتجات الو
     expect(mig).toContain("'wip_production_order'");
     expect(mig).toContain("'WPO-'");
     expect(wf).toContain('nextPhase0Number(tx, "wip_production_order")');
+    expect(wf).toContain("on conflict (sequence_key) do nothing");
+    expect(read("src/lib/wipItems.ts")).toContain("WIP_ITEM_CODE_TAKEN");
     expect(req).toContain('orderKind === "internal_wip" ? await generateInternalOrderNumber(tx)');
     expect(wf).toContain('locked.orderKind === "internal_wip" ? await wipInventoryItemForRecipe(tx, locked.bomRecipeId)');
     expect(wf).toContain("internalItemId !== null ? true");
