@@ -50,6 +50,7 @@ import { SOURCE_MESSAGES, pickSource, suggestSource, visibleCandidates } from ".
 import { rawCandidates } from "../lib/productionSources";
 import { warehouseScopeOf } from "../lib/warehouseScope";
 import { inScope } from "../lib/warehouseAccess";
+import { wipInventoryItemForRecipe } from "../lib/wipItems";
 import { ORDER_CREATE_ROLES, WIP_ITEM_TYPE, WIP_ORDER_CREATE_ROLES, checkInternalOrder, checkOrderCreate, customerSellableItemType, deliveryTypeAllowed } from "../lib/orderIntakeCore";
 import {
   buildProductionOrderSnapshot,
@@ -79,6 +80,11 @@ router.use((req, res, next) => {
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // Phase 0: business numbering is serialized by a locked database sequence row.
+/** ترقيم الأوامر الداخلية للمنتجات الوسيطة (WPO-) منفصل عن أوامر العميل (PO-). */
+export async function generateInternalOrderNumber(tx: Transaction): Promise<string> {
+  return nextPhase0Number(tx, "wip_production_order");
+}
+
 export async function generateWorkflowOrderNumber(
   tx: Transaction,
 ): Promise<string> {
@@ -529,7 +535,9 @@ router.post(
         return;
       }
       const order = await db.transaction(async (tx) => {
-        const orderNumber = await generateWorkflowOrderNumber(tx);
+        // صنف المخزون بفئة «وسيط» لازم يكون موجود قبل الإنتاج عشان الناتج يدخل مخزن تحت التشغيل
+        await wipInventoryItemForRecipe(tx, recipe.id);
+        const orderNumber = await generateInternalOrderNumber(tx);
         const snapshot = buildProductionOrderSnapshot({
           productName: recipe.productName,
           bomRecipeId: recipe.id,
@@ -2095,6 +2103,8 @@ router.patch(
             status: 409,
           });
         }
+        // الأمر الداخلي لمنتج وسيط: الناتج دايمًا بيدخل مخزن تحت التشغيل (صنف المخزون من وصفته)، مش بقرار يدوي ممكن يتنسي
+        const internalItemId = locked.orderKind === "internal_wip" ? await wipInventoryItemForRecipe(tx, locked.bomRecipeId) : null;
         const [up] = await tx
           .update(productionWorkflowOrdersTable)
           .set({
@@ -2102,11 +2112,13 @@ router.patch(
             deliveryType: data.deliveryType,
             deliveryNotes: data.deliveryNotes ?? null,
             pendingDeliveryInventoryItemId:
-              data.deliveryType === "warehouse" ?
+              internalItemId ??
+              (data.deliveryType === "warehouse" ?
                 (data.inventoryItemId ?? null)
-              : null,
+              : null),
             pendingDeliveryAddToInventory:
-              data.deliveryType === "warehouse" ? !!data.addToInventory : false,
+              internalItemId !== null ? true
+              : data.deliveryType === "warehouse" ? !!data.addToInventory : false,
             deliveryInitiatedById: user.userId,
             deliveryInitiatedByName: user.username,
             deliveryInitiatedAt: new Date(),

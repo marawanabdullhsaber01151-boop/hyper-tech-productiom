@@ -69,12 +69,13 @@ export function checkOrderCreate(
 }
 
 // ─── W6: أمر إنتاج داخلي لمنتج وسيط (تحت التشغيل) ───────────────────────────────────────────────
+import { WIP_ITEM_TYPE } from "./wipCore";
 export const ORDER_KINDS = ["customer", "internal_wip"] as const;
 export type OrderKind = (typeof ORDER_KINDS)[number];
 /** أنشئ أمر داخلي للمنتج الوسيط: التشغيل والإنتاج والإدارة (مش الموارد البشرية: دي بوابة العميل). */
 export const WIP_ORDER_CREATE_ROLES = ["operations_manager", "production_manager", "executive_manager", "chairman"] as const;
-/** نوع صنف البيانات الأساسية اللي وصفته «وسيط». */
-export const WIP_ITEM_TYPE = "wip";
+/** نوع صنف البيانات الأساسية اللي وصفته «وسيط» (تعريفه الوحيد في wipCore). */
+export { WIP_ITEM_TYPE };
 
 export type InternalOrderCode = "QTY_INVALID" | "DATE_INVALID" | "DATE_IN_PAST";
 export type InternalOrderCheck = { ok: true } | { ok: false; code: InternalOrderCode; message: string };

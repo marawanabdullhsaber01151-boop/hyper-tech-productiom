@@ -110,11 +110,12 @@ describe("دليل البيانات الأساسية: كل رقم ودور مذ�
     expect(shiftNetMinutes("22:00", "06:00", 0)).toBe(480);
     expect(shiftNetMinutes("08:00", "16:00", 60)).toBe(420);
   });
-  it("الأصناف المستوردة بتدخل مسودة، والصنف الجديد من الفورم نشط، ومنتج الوصفة لازم «منتج تام» (زي السيرفر)", () => {
+  it("الأصناف المستوردة بتدخل مسودة، والصنف الجديد من الفورم نشط، ومنتج الوصفة لازم «منتج تام» أو «وسيط» (زي السيرفر)", () => {
     const route = read("src/routes/foundation.ts");
     expect(route).toMatch(/status: "draft", active: false/);
     expect(read("src/db/schema/foundation.ts")).toMatch(/status: text\("status"\)\.notNull\(\)\.default\("active"\)/);
-    expect(read("src/routes/bom.ts")).toMatch(/item\.itemType !== "finished_good"/);
+    expect(read("src/routes/bom.ts")).toMatch(/!isRecipeItemType\(item\.itemType\)/);
+    expect(read("src/lib/wipCore.ts")).toContain('["finished_good", "wip"]');
     expect(val("guide.md.items.s.6")).toContain("مسودة");
     expect(val("guide.md.items.s.4")).toContain("نشط");
   });

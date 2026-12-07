@@ -13,7 +13,7 @@ import {
   type RecipeFilter, type RecipeImage, type RecipeItemRow, type RecipeRow,
 } from "./recipesCore";
 
-interface RecipeLookups { products: { id: number; code: string; name: string }[]; inventory: { id: number; code: string | null; name: string; unit: string | null }[]; loading?: boolean }
+interface RecipeLookups { products: { id: number; code: string; name: string; itemType?: string }[]; inventory: { id: number; code: string | null; name: string; unit: string | null }[]; loading?: boolean }
 interface RecipeDetail extends RecipeRow { items: RecipeItemRow[]; images: RecipeImage[] }
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -45,7 +45,7 @@ export function EngineeringRecipes() {
 
   const columns: Column<RecipeRow>[] = [
     { key: "code", header: t("rcp.col.code"), cell: (r) => <strong>{r.productCode ?? t("rcp.noCode")}</strong>, mobile: "title" },
-    { key: "name", header: t("rcp.col.name"), cell: (r) => r.productName },
+    { key: "name", header: t("rcp.col.name"), cell: (r) => (r.itemType === "wip" ? <>{r.productName} <StatusPill tone="info">{t("rcp.wipBadge")}</StatusPill></> : r.productName) },
     { key: "out", header: t("rcp.col.out"), cell: (r) => formatNumber(Number(r.outputQty)), mobile: "hide" },
     { key: "link", header: t("rcp.col.link"), cell: (r) => (r.foundationItemId ? <StatusPill tone="success">{t("rcp.linked")}</StatusPill> : <StatusPill tone="warn">{t("rcp.unlinked")}</StatusPill>), mobile: "hide" },
     { key: "status", header: t("rcp.col.status"), cell: (r) => <StatusPill tone={r.isActive ? "success" : "neutral"}>{r.isActive ? t("rcp.active") : t("rcp.inactive")}</StatusPill> },
@@ -62,7 +62,7 @@ export function EngineeringRecipes() {
       </div>
       <div class="eng-toolbar">
         <Input aria-label={t("rcp.search")} placeholder={t("rcp.search")} value={search} onInput={(e) => setSearch(val(e))} />
-        <Select aria-label={t("rcp.filter")} value={filter} onChange={(e) => setFilter(val(e) as RecipeFilter)} options={(["all", "active", "inactive", "unlinked"] as const).map((f) => ({ value: f, label: t(`rcp.filter.${f}` as CopyKey) }))} />
+        <Select aria-label={t("rcp.filter")} value={filter} onChange={(e) => setFilter(val(e) as RecipeFilter)} options={(["all", "finished", "wip", "active", "inactive", "unlinked"] as const).map((f) => ({ value: f, label: t(`rcp.filter.${f}` as CopyKey) }))} />
         {canEdit ? <Button icon={Plus} onClick={() => setCreating(true)}>{t("rcp.new")}</Button> : null}
       </div>
       {list.error ? <InlineAlert tone="danger" title={t("eng.err")} action={<Button size="sm" variant="secondary" onClick={() => void list.refetch()}>{t("common.retry")}</Button>}>{list.error.message}</InlineAlert> : null}
@@ -242,7 +242,7 @@ function RecipeDialog({ recipe, lookups, onClose, onDone }: { recipe?: RecipeDet
       <div class="eng-form">
         {canPickProduct ? (
           <Field label={t("rcp.f.product")} required={!editing} hint={lookups.products.length ? t("rcp.f.productHint") : undefined}>
-            {lookups.products.length ? <Select value={f.foundationItemId} options={[{ value: "", label: t("rcp.f.productPick") }, ...lookups.products.map((p) => ({ value: String(p.id), label: `${p.code} | ${p.name}` }))]} onChange={set("foundationItemId")} /> : lookups.loading ? <p class="eng-muted">{t("common.loading")}</p> : <InlineAlert tone="warn">{t("rcp.f.noProducts")}</InlineAlert>}
+            {lookups.products.length ? <Select value={f.foundationItemId} options={[{ value: "", label: t("rcp.f.productPick") }, ...lookups.products.map((p) => ({ value: String(p.id), label: `${p.code} | ${p.name}${p.itemType === "wip" ? ` (${t("rcp.wipBadge")})` : ""}` }))]} onChange={set("foundationItemId")} /> : lookups.loading ? <p class="eng-muted">{t("common.loading")}</p> : <InlineAlert tone="warn">{t("rcp.f.noProducts")}</InlineAlert>}
           </Field>
         ) : <p class="eng-muted">{t("rcp.f.productFixed", { name: recipe?.productName ?? "" })}</p>}
         <Field label={t("rcp.f.out")} required error={err === "outputQty" ? t("rcp.f.err.out") : undefined} hint={t("rcp.f.outHint")}><Input inputMode="decimal" value={f.outputQty} onInput={set("outputQty")} /></Field>

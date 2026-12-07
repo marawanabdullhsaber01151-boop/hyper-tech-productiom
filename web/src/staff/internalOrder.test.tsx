@@ -70,16 +70,27 @@ describe("شاشة الأمر الداخلي لمنتج وسيط", () => {
   });
 });
 
-describe("قايمة أوامر الإنتاج", () => {
-  it("مدير التشغيل يشوف زرار الأمر الداخلي وعلامة «داخلي» على الأمر الوسيط بس", async () => {
+describe("تبويبات الإنتاج: مسار العميل ومسار الوسيط منفصلين", () => {
+  it("تبويب إنتاج الوسيط: زرار الأمر الداخلي وأوامر الوسيط بس", async () => {
+    history.replaceState(null, "", "/v2/staff/production?tab=wip");
     login("operations_manager");
     stub();
     render(<ToastProvider><Production /></ToastProvider>);
     expect(await screen.findByRole("button", { name: "أمر إنتاج منتج وسيط" })).toBeTruthy();
     await screen.findAllByText("PO-1");
+    expect(screen.queryByText("PO-2")).toBeNull();
     expect(screen.getAllByText("داخلي (وسيط)").length).toBe(1);
   });
+  it("تبويب أوامر الإنتاج: أوامر العملاء بس ومفيش زرار أمر داخلي", async () => {
+    login("operations_manager");
+    stub();
+    render(<ToastProvider><Production /></ToastProvider>);
+    await screen.findAllByText("PO-2");
+    expect(screen.queryByText("PO-1")).toBeNull();
+    expect(screen.queryByRole("button", { name: "أمر إنتاج منتج وسيط" })).toBeNull();
+  });
   it("الموارد البشرية مايشوفش زرار الأمر الداخلي", async () => {
+    history.replaceState(null, "", "/v2/staff/production?tab=wip");
     login("hr");
     stub();
     render(<ToastProvider><Production /></ToastProvider>);

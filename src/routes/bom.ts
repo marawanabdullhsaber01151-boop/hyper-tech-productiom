@@ -1,7 +1,7 @@
 /** @format */
 
 import { Router } from "express";
-import { eq, and, asc, count, inArray } from "drizzle-orm";
+import { eq, and, asc, count, inArray, getTableColumns, sql } from "drizzle-orm";
 import {
   db,
   bomRecipesTable,
@@ -29,6 +29,8 @@ import { getEnrichedBomItems } from "../lib/materials";
 import { PERMISSIONS } from "../lib/permissions";
 import { assertImageDataUrlOk, nextSecondarySortOrder } from "../lib/productImages";
 import { z } from "zod";
+import { KIND_CHANGE_MESSAGE, WIP_IN_WIP_MESSAGE, isRecipeItemType, isWipType, kindChangeBlocked, wipLineError } from "../lib/wipCore";
+import { ensureWipInventoryItem } from "../lib/wipItems";
 
 const router = Router();
 
@@ -80,10 +82,10 @@ async function resolveFoundationLink(foundationItemId: number) {
       { status: 400 },
     );
   }
-  if (item.itemType !== "finished_good") {
+  if (!isRecipeItemType(item.itemType)) {
     throw Object.assign(
       new Error(
-        "الصنف ده مش من نوع \"منتج تام\" في صفحة البيانات الأساسية — لازم تختار صنف من النوع ده",
+        "الصنف ده مش من نوع \"منتج تام\" ولا \"منتج وسيط\" في صفحة البيانات الأساسية — الوصفة لازم تتربط بصنف من النوعين دول",
       ),
       { status: 400 },
     );
@@ -98,7 +100,29 @@ async function resolveFoundationLink(foundationItemId: number) {
     foundationItemId: item.id,
     productCode: item.code,
     productName: item.name,
+    itemType: item.itemType,
   };
+}
+
+/** نوع صنف وصفة (من البيانات الأساسية). الوصفة غير المربوطة (قديمة) = null. */
+async function recipeItemType(tx: Tx, recipeId: number): Promise<string | null> {
+  const [r] = await tx
+    .select({ itemType: foundationItemsTable.itemType })
+    .from(bomRecipesTable)
+    .leftJoin(foundationItemsTable, eq(foundationItemsTable.id, bomRecipesTable.foundationItemId))
+    .where(eq(bomRecipesTable.id, recipeId))
+    .limit(1);
+  return r?.itemType ?? null;
+}
+
+/** وصفة الوسيط من غير وسيط تاني في مكوّناتها (منع الدورة). */
+async function assertNoWipInWipRecipe(tx: Tx, itemType: string | null, inventoryIds: Array<number | null | undefined>) {
+  const wanted = [...new Set(inventoryIds.filter((v): v is number => typeof v === "number"))];
+  if (!wanted.length || !isWipType(itemType)) return;
+  const rows = await tx.select({ category: inventoryItemsTable.category }).from(inventoryItemsTable).where(inArray(inventoryItemsTable.id, wanted));
+  if (wipLineError(itemType, rows.map((r: { category: string }) => r.category))) {
+    throw Object.assign(new Error(WIP_IN_WIP_MESSAGE), { status: 400, code: "WIP_IN_WIP" });
+  }
 }
 
 // GET /api/v1/bom/lookups — اختيارات النماذج (منتجات تامة + أصناف مخزون للربط). من غير أسعار ولا كميات مخزون.
@@ -111,12 +135,12 @@ router.get(
     try {
       const [products, inventory] = await Promise.all([
         db
-          .select({ id: foundationItemsTable.id, code: foundationItemsTable.code, name: foundationItemsTable.name })
+          .select({ id: foundationItemsTable.id, code: foundationItemsTable.code, name: foundationItemsTable.name, itemType: foundationItemsTable.itemType })
           .from(foundationItemsTable)
-          .where(and(eq(foundationItemsTable.itemType, "finished_good"), eq(foundationItemsTable.active, true)))
+          .where(and(inArray(foundationItemsTable.itemType, ["finished_good", "wip"]), eq(foundationItemsTable.active, true)))
           .orderBy(asc(foundationItemsTable.code)),
         db
-          .select({ id: inventoryItemsTable.id, code: inventoryItemsTable.code, name: inventoryItemsTable.name, unit: inventoryItemsTable.unit })
+          .select({ id: inventoryItemsTable.id, code: inventoryItemsTable.code, name: inventoryItemsTable.name, unit: inventoryItemsTable.unit, category: inventoryItemsTable.category })
           .from(inventoryItemsTable)
           .orderBy(asc(inventoryItemsTable.name)),
       ]);
@@ -134,8 +158,9 @@ router.get(
   requireRole(...PERMISSIONS.bom.view),
   async (_req, res, next) => {
     try {
+      // itemType: نوع صنفها في البيانات الأساسية (finished_good | wip | null للقديمة غير المربوطة)
       const recipes = await db
-        .select()
+        .select({ ...getTableColumns(bomRecipesTable), itemType: sql<string | null>`(select f.item_type from foundation_items f where f.id = ${bomRecipesTable.foundationItemId})` })
         .from(bomRecipesTable)
         .orderBy(bomRecipesTable.productName);
       res.json(recipes);
@@ -168,7 +193,7 @@ router.post(
         });
         return;
       }
-      const foundationFields = await resolveFoundationLink(
+      const { itemType: linkedType, ...foundationFields } = await resolveFoundationLink(
         recipeData.foundationItemId,
       );
 
@@ -176,10 +201,13 @@ router.post(
       // والإنتاج عليها كان هيستهلك صفر خامات.
       const { recipe, recipeItems } = await db.transaction(async (tx) => {
         await assertInventoryItemsExist(tx, (items ?? []).map((i: { inventoryItemId?: number | null }) => i.inventoryItemId));
+        await assertNoWipInWipRecipe(tx, linkedType, (items ?? []).map((i: { inventoryItemId?: number | null }) => i.inventoryItemId));
         const [created] = await tx
           .insert(bomRecipesTable)
           .values({ ...recipeData, ...foundationFields })
           .returning();
+        // المنتج الوسيط له صنف مخزون بفئة «وسيط» من أول وصفة (بيحدد مخزن تحت التشغيل وبيستقبل ناتج أمره الداخلي)
+        if (isWipType(linkedType)) await ensureWipInventoryItem(tx, foundationFields.foundationItemId);
 
         if (items && items.length > 0) {
           await tx
@@ -481,13 +509,21 @@ router.patch(
       // they never drift out of sync with the master record. Existing
       // recipes that don't touch foundationItemId in this PATCH are left
       // exactly as before (backward compatible with legacy unlinked rows).
-      const foundationFields = data.foundationItemId
-        ? await resolveFoundationLink(data.foundationItemId)
-        : {};
+      const resolved = data.foundationItemId ? await resolveFoundationLink(data.foundationItemId) : null;
+      const { itemType: newType, ...foundationFields } = resolved ?? ({} as Partial<NonNullable<typeof resolved>>);
 
       const updated = await db.transaction(async (tx) => {
         const [before] = await tx.select().from(bomRecipesTable).where(eq(bomRecipesTable.id, id)).for("update").limit(1);
         if (!before) throw Object.assign(new Error("الوصفة غير موجودة"), { status: 404 });
+        if (resolved) {
+          const beforeType = await recipeItemType(tx, id);
+          if (kindChangeBlocked(beforeType, newType, (await recipeUsage(tx, id)).total > 0)) {
+            throw Object.assign(new Error(KIND_CHANGE_MESSAGE), { status: 409, code: "RECIPE_KIND_CHANGE" });
+          }
+          const lines = await tx.select({ inventoryItemId: bomRecipeItemsTable.inventoryItemId }).from(bomRecipeItemsTable).where(eq(bomRecipeItemsTable.recipeId, id));
+          await assertNoWipInWipRecipe(tx, newType ?? null, lines.map((l) => l.inventoryItemId));
+          if (isWipType(newType) && foundationFields.foundationItemId) await ensureWipInventoryItem(tx, foundationFields.foundationItemId);
+        }
         const [row] = await tx
           .update(bomRecipesTable)
           .set({ ...data, ...foundationFields, updatedAt: new Date() })
@@ -586,6 +622,7 @@ router.post(
         const [recipe] = await tx.select({ id: bomRecipesTable.id }).from(bomRecipesTable).where(eq(bomRecipesTable.id, recipeId)).for("update").limit(1);
         if (!recipe) throw Object.assign(new Error("الوصفة غير موجودة"), { status: 404 });
         await assertInventoryItemsExist(tx, [data.inventoryItemId]);
+        await assertNoWipInWipRecipe(tx, await recipeItemType(tx, recipeId), [data.inventoryItemId]);
         const [created] = await tx.insert(bomRecipeItemsTable).values({ ...data, recipeId }).returning();
         await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "bom.item.add", resourceType: "bom_recipe", resourceId: recipeId, afterData: { itemId: created!.id, materialName: created!.materialName, qty: created!.qty, unit: created!.unit }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
         return created!;
@@ -619,6 +656,7 @@ router.patch(
           .limit(1);
         if (!before) throw Object.assign(new Error("المكوّن غير موجود في الوصفة دي"), { status: 404 });
         await assertInventoryItemsExist(tx, [data.inventoryItemId]);
+        await assertNoWipInWipRecipe(tx, await recipeItemType(tx, recipeId), [data.inventoryItemId]);
         const [row] = await tx.update(bomRecipeItemsTable).set(data).where(eq(bomRecipeItemsTable.id, itemId)).returning();
         await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "bom.item.update", resourceType: "bom_recipe", resourceId: recipeId, beforeData: { itemId, qty: before.qty, unit: before.unit, inventoryItemId: before.inventoryItemId, isFeatured: before.isFeatured }, afterData: { qty: row!.qty, unit: row!.unit, inventoryItemId: row!.inventoryItemId, isFeatured: row!.isFeatured }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
         return row!;

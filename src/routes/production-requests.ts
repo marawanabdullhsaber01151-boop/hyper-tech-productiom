@@ -16,7 +16,8 @@ import { requireAuth, requireRole } from "../middleware/auth";
 import { parseIdParam } from "../lib/validate";
 import { PRODUCTION_REQUEST_VIEW_ROLES } from "../lib/productionQualityCore";
 import { notifyRole, notifyUser, notifyRoles } from "../lib/notifications";
-import { generateWorkflowOrderNumber } from "./production-workflow";
+import { wipInventoryItemForRecipe } from "../lib/wipItems";
+import { generateInternalOrderNumber, generateWorkflowOrderNumber } from "./production-workflow";
 import { writeAuditEvent } from "../lib/governance";
 import {
   buildProductionOrderSnapshot,
@@ -513,10 +514,11 @@ router.patch(
           ? ((await tx.execute(sql`select f.item_type as "itemType" from bom_recipes r join foundation_items f on f.id = r.foundation_item_id where r.id = ${locked.bomRecipeId}`)).rows[0] as { itemType: string } | undefined)
           : undefined;
         const orderKind = kindRow?.itemType === WIP_ITEM_TYPE ? "internal_wip" : "customer";
+        if (orderKind === "internal_wip") await wipInventoryItemForRecipe(tx, locked.bomRecipeId!);
         const [workflowOrder] = await tx
           .insert(productionWorkflowOrdersTable)
           .values({
-            orderNumber: await generateWorkflowOrderNumber(tx),
+            orderNumber: orderKind === "internal_wip" ? await generateInternalOrderNumber(tx) : await generateWorkflowOrderNumber(tx),
             workflowStatus: "awaiting_operations_claim",
             orderKind,
             canonicalSourceType: "production_request",

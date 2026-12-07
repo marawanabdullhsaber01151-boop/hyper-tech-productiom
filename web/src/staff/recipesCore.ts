@@ -16,6 +16,8 @@ export interface RecipeRow {
   productCode: string | null;
   productName: string;
   foundationItemId: number | null;
+  /** finished_good | wip: وصفة المنتج الوسيط مسار منفصل عن وصفة المنتج التام. */
+  itemType?: string | null;
   outputQty: string;
   referencePrice: string | null;
   expectedProductionDays: number | null;
@@ -78,11 +80,13 @@ export const piastersToEgp = (p: number) => (p / 100).toFixed(2);
 
 /* ───────────── القائمة والبحث ───────────── */
 
-export type RecipeFilter = "all" | "active" | "inactive" | "unlinked";
+export type RecipeFilter = "all" | "finished" | "wip" | "active" | "inactive" | "unlinked";
 
 export function filterRecipes(rows: readonly RecipeRow[], search: string, filter: RecipeFilter): RecipeRow[] {
   const q = search.trim().toLowerCase();
   return rows.filter((r) => {
+    if (filter === "wip" && r.itemType !== "wip") return false;
+    if (filter === "finished" && r.itemType === "wip") return false;
     if (filter === "active" && !r.isActive) return false;
     if (filter === "inactive" && r.isActive) return false;
     if (filter === "unlinked" && r.foundationItemId !== null) return false;
@@ -96,6 +100,7 @@ export function recipeStats(rows: readonly RecipeRow[]) {
     active: rows.filter((r) => r.isActive).length,
     inactive: rows.filter((r) => !r.isActive).length,
     unlinked: rows.filter((r) => r.foundationItemId === null).length,
+    wip: rows.filter((r) => r.itemType === "wip").length,
   };
 }
 

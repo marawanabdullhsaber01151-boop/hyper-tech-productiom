@@ -45,4 +45,13 @@ describe("W6: أوامر الإنتاج الداخلية للمنتجات الو
     expect(req).toContain('kindRow?.itemType === WIP_ITEM_TYPE ? "internal_wip" : "customer"');
     expect(req).toMatch(/workflowStatus: "awaiting_operations_claim",\s*orderKind,/);
   });
+  it("W7: ترقيم WPO- منفصل، والتسليم بيدخّل الناتج مخزن الوسيط تلقائي", () => {
+    const mig = read("migrations/0121_wip_numbering.sql");
+    expect(mig).toContain("'wip_production_order'");
+    expect(mig).toContain("'WPO-'");
+    expect(wf).toContain('nextPhase0Number(tx, "wip_production_order")');
+    expect(req).toContain('orderKind === "internal_wip" ? await generateInternalOrderNumber(tx)');
+    expect(wf).toContain('locked.orderKind === "internal_wip" ? await wipInventoryItemForRecipe(tx, locked.bomRecipeId)');
+    expect(wf).toContain("internalItemId !== null ? true");
+  });
 });

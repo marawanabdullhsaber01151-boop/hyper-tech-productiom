@@ -84,7 +84,8 @@ const stageLabel = (s: string) => t(`prd.ord.stage.${s}` as CopyKey);
 const prioLabel = (p: string) => t(`prd.prio.${p}` as CopyKey);
 
 /** أوامر الإنتاج: القايمة، «عند مين الأمر؟»، سجل الحركة، والإجراءات المسموحة لدورك فقط. */
-export function ProductionOrders() {
+export function ProductionOrders({ kind = "customer" }: { kind?: "customer" | "wip" } = {}) {
+  const wipTrack = kind === "wip";
   const user = staffUser();
   const role = user?.role ?? "";
   // المشرف والمخزن يفتحوا على «ينتظر إجراءك» (شغلهم بس)، والباقي على الكل.
@@ -99,12 +100,13 @@ export function ProductionOrders() {
   const seeStalled = canReadNotes(role);
   const stalledQ = useQuery((signal) => (seeStalled ? api.get<StalledRow[]>("/production-oversight/stalled", { signal }) : Promise.resolve([] as StalledRow[])), [seeStalled]);
   const stalled = stalledMap(Array.isArray(stalledQ.data) ? stalledQ.data : undefined);
-  const all = Array.isArray(list.data) ? list.data : [];
+  // مسارين منفصلين تمامًا: أوامر العملاء في تبويب، وأوامر المنتجات الوسيطة في تبويبها.
+  const all = (Array.isArray(list.data) ? list.data : []).filter((r) => (r.orderKind === "internal_wip") === wipTrack);
   const counts = countByStatus(all);
   const d = today();
   const q = search.trim();
   const rows = all.filter((r) => {
-    if (filter === "internal" ? r.orderKind !== "internal_wip" : filter === "stalled" ? !stalled.has(r.id) : filter === "mine" ? !isWaitingForRole(role, r.workflowStatus) : filter && r.workflowStatus !== filter) return false;
+    if (filter === "stalled" ? !stalled.has(r.id) : filter === "mine" ? !isWaitingForRole(role, r.workflowStatus) : filter && r.workflowStatus !== filter) return false;
     if (!q) return true;
     return [r.orderNumber, r.productName, r.customerName ?? ""].some((x) => x.includes(q));
   });
@@ -171,7 +173,6 @@ export function ProductionOrders() {
           options={[
             { value: "", label: t("prd.ord.filter.all") },
             { value: "mine", label: `${t("prd.ord.filter.mine")} (${formatNumber(mine)})` },
-            { value: "internal", label: `${t("prd.wip.filter")} (${formatNumber(all.filter((r) => r.orderKind === "internal_wip").length)})` },
             ...(seeStalled ? [{ value: "stalled", label: `${t("prd.stall.filter")} (${formatNumber(stalled.size)})` }] : []),
             ...Object.keys(counts).map((s) => ({ value: s, label: `${statusLabel(s)} (${formatNumber(counts[s] ?? 0)})` })),
           ]}
@@ -179,8 +180,8 @@ export function ProductionOrders() {
         />
         <Input aria-label={t("prd.ord.search")} placeholder={t("prd.ord.search")} value={search} onInput={(e) => setSearch(val(e))} />
         <Button variant="ghost" icon={RefreshCw} onClick={() => void refresh()}>{t("prd.ord.refresh")}</Button>
-        {canCreateOrder(role) ? <Button icon={Plus} onClick={() => setCreating(true)}>{t("prd.ord.new")}</Button> : null}
-        {canCreateInternalOrder(role) ? <Button variant="secondary" icon={Plus} onClick={() => setCreatingInternal(true)}>{t("prd.wip.new")}</Button> : null}
+        {!wipTrack && canCreateOrder(role) ? <Button icon={Plus} onClick={() => setCreating(true)}>{t("prd.ord.new")}</Button> : null}
+        {wipTrack && canCreateInternalOrder(role) ? <Button icon={Plus} onClick={() => setCreatingInternal(true)}>{t("prd.wip.new")}</Button> : null}
       </div>
       {list.error ? <InlineAlert tone="danger" title={t("prd.err")} action={<Button size="sm" variant="secondary" onClick={() => void refresh()}>{t("common.retry")}</Button>}>{list.error.message}</InlineAlert> : null}
       <DataTable columns={columns} rows={rows} rowKey={(r) => r.id} caption={t("prd.ord.caption")} loading={list.loading} empty={<EmptyState title={t("prd.ord.empty")} compact />} />

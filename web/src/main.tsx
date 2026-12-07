@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { App } from "./app/App";
-import { bootTheme } from "./design/theme-runtime";
+import { bootTheme, watchThemeScope } from "./design/theme-runtime";
 import "./design/components";
 import { portalBoot } from "./portal/routes";
 
@@ -18,5 +18,6 @@ window.addEventListener("vite:preloadError", (e) => {
 });
 
 bootTheme();
+watchThemeScope();
 portalBoot();
 render(<App />, document.getElementById("app")!);

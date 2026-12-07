@@ -1,0 +1,44 @@
+/** @format */
+// صنف مخزون المنتج الوسيط: كل منتج وسيط في البيانات الأساسية له صنف مخزون واحد بفئة «وسيط» (بيحدد مخزن تحت التشغيل).
+// بيتعمل تلقائي أول ما الوسيط ياخد وصفة أو أمر إنتاج، فمفيش خطوة يدوية بتتنسي، وناتج الأمر الداخلي بيدخل المخزن لوحده.
+import { eq } from "drizzle-orm";
+import { bomRecipesTable, foundationItemsTable, inventoryItemsTable } from "../db/schema";
+import { WIP_INVENTORY_CATEGORY, WIP_ITEM_TYPE } from "./wipCore";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Tx = any;
+
+/** صنف المخزون للمنتج الوسيط: بيرجّعه لو موجود، وبيعمله لو لأ. فئته لازم «وسيط» (لو فيه رصيد بفئة تانية بنرفض مش بنخمّن). */
+export async function ensureWipInventoryItem(tx: Tx, foundationItemId: number): Promise<number> {
+  const [item] = await tx.select().from(foundationItemsTable).where(eq(foundationItemsTable.id, foundationItemId)).limit(1);
+  if (!item || item.itemType !== WIP_ITEM_TYPE) {
+    throw Object.assign(new Error("الصنف مش منتج وسيط في البيانات الأساسية"), { status: 400, code: "NOT_WIP_ITEM" });
+  }
+  const [existing] = await tx
+    .select({ id: inventoryItemsTable.id, category: inventoryItemsTable.category, qty: inventoryItemsTable.qty })
+    .from(inventoryItemsTable)
+    .where(eq(inventoryItemsTable.foundationItemId, foundationItemId))
+    .for("update")
+    .limit(1);
+  if (existing) {
+    if (existing.category === WIP_INVENTORY_CATEGORY) return existing.id;
+    if (Number(existing.qty) !== 0) {
+      throw Object.assign(new Error(`صنف المخزون المربوط بـ«${item.name}» فئته «${existing.category}» وعليه رصيد. صحّح الفئة لـ«وسيط» من المخزون الأول.`), { status: 409, code: "WIP_ITEM_WRONG_CATEGORY" });
+    }
+    await tx.update(inventoryItemsTable).set({ category: WIP_INVENTORY_CATEGORY, updatedAt: new Date() }).where(eq(inventoryItemsTable.id, existing.id));
+    return existing.id;
+  }
+  const [created] = await tx
+    .insert(inventoryItemsTable)
+    .values({ code: item.code, name: item.name, category: WIP_INVENTORY_CATEGORY, unit: item.baseUnit, foundationItemId, minQty: item.minStock ?? "0" })
+    .returning({ id: inventoryItemsTable.id });
+  return created!.id;
+}
+
+/** صنف مخزون الوسيط لوصفة (من وصفتها لصنفها في البيانات الأساسية). */
+export async function wipInventoryItemForRecipe(tx: Tx, bomRecipeId: number | null): Promise<number> {
+  if (!bomRecipeId) throw Object.assign(new Error("الأمر مش مربوط بوصفة تصنيع"), { status: 409, code: "NO_RECIPE" });
+  const [r] = await tx.select({ foundationItemId: bomRecipesTable.foundationItemId }).from(bomRecipesTable).where(eq(bomRecipesTable.id, bomRecipeId)).limit(1);
+  if (!r?.foundationItemId) throw Object.assign(new Error("وصفة المنتج الوسيط مش مربوطة بصنف في البيانات الأساسية"), { status: 409, code: "RECIPE_UNLINKED" });
+  return ensureWipInventoryItem(tx, r.foundationItemId);
+}

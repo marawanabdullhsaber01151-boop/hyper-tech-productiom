@@ -11,6 +11,7 @@ export const productionCopy = {
   "prd.tab.quality": "الجودة وعدم المطابقة",
   "prd.tab.trace": "تتبع التشغيلة",
   "prd.tab.orders": "أوامر الإنتاج",
+  "prd.tab.wip": "إنتاج الوسيط",
   "prd.tab.inspect": "فحص الجودة",
   "prd.tab.execution": "التنفيذ والتوقفات",
 
@@ -416,7 +417,6 @@ export const productionCopy = {
   "prd.ord.n.unitDefault": "وحدة",
   "prd.wip.new": "أمر إنتاج منتج وسيط",
   "prd.wip.badge": "داخلي (وسيط)",
-  "prd.wip.filter": "الأوامر الداخلية (وسيط)",
   "prd.wip.title": "أمر إنتاج منتج وسيط (تحت التشغيل)",
   "prd.wip.text": "أمر داخلي للمصنع: من غير عميل ومابيظهرش في البوابة، وبيتسلّم لمخزن «تحت التشغيل» ويستهلكه أمر المنتج النهائي.",
   "prd.wip.recipe": "المنتج الوسيط",

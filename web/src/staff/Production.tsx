@@ -25,7 +25,8 @@ export function Production() {
 
   const defs = {
     requests: { label: t("prd.tab.requests"), panel: <ProductionRequests /> },
-    orders: { label: t("prd.tab.orders"), panel: <ProductionOrders /> },
+    orders: { label: t("prd.tab.orders"), panel: <ProductionOrders kind="customer" /> },
+    wip: { label: t("prd.tab.wip"), panel: <ProductionOrders kind="wip" /> },
     inspect: { label: t("prd.tab.inspect"), panel: <ProductionInspect /> },
     execution: { label: t("prd.tab.execution"), panel: <ProductionExecution /> },
     quality: { label: t("prd.tab.quality"), panel: <ProductionQuality /> },

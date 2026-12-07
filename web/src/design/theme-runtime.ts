@@ -1,6 +1,10 @@
 /**
  * يطبّق إعدادات الثيم (لون العلامة، الاستدارة، الكثافة، حجم الخط، فاتح/غامق)
- * على <html> من غير وميض. نفس مفتاح الصفحات القديمة: hypertech-theme-mode.
+ * على <html> من غير وميض.
+ *
+ * السيستم (الموظفين والإدارة) والبوابة (العملاء) تطبيقين على نفس الدومين، فلازم كل واحد له ثيم مستقل:
+ * مفاتيح التخزين بتتقسم بالنطاق (staff | portal)، فتغيير لون أو وضع فاتح/غامق في واحد ما بيلمسش التاني.
+ * المفاتيح القديمة (من غير نطاق) بتتقري مرة واحدة بس كبذرة أولية لحد ما كل نطاق يحفظ اختياره.
  */
 import { fitBrandChroma } from "./tokens/contrast";
 import { t, type CopyKey } from "../copy";
@@ -39,8 +43,17 @@ export const DEFAULT_THEME: ThemeSettings = {
 };
 
 const RADIUS_SCALE: Record<Radius, number> = { sharp: 0.4, soft: 1, round: 1.5 };
-const MODE_KEY = "hypertech-theme-mode";
-const CACHE_KEY = "hypertech-theme-v2";
+export type ThemeScope = "staff" | "portal";
+/** المفاتيح القديمة المشتركة (قبل الفصل): بذرة أولية للقراءة بس، ومابنكتبش عليها تاني. */
+const LEGACY_MODE_KEY = "hypertech-theme-mode";
+const LEGACY_CACHE_KEY = "hypertech-theme-v2";
+const modeKey = (scope: ThemeScope) => `hypertech-theme-mode:${scope}`;
+const cacheKey = (scope: ThemeScope) => `hypertech-theme-v3:${scope}`;
+
+/** النطاق من العنوان: /v2/portal/* = البوابة، أي حاجة تانية = السيستم. */
+export function themeScope(pathname: string = typeof location === "undefined" ? "" : location.pathname): ThemeScope {
+  return /^\/v2\/portal(\/|$)/.test(pathname) ? "portal" : "staff";
+}
 
 /** اسم اللون بالعربي من copy/ar.ts */
 export const accentLabel = (k: string) => t(`accent.${k}` as CopyKey);
@@ -69,8 +82,8 @@ function safeSet(k: string, v: string) {
   }
 }
 
-export function applyTheme(partial: Partial<ThemeSettings> = {}, root: HTMLElement = document.documentElement): ThemeSettings {
-  const t: ThemeSettings = { ...DEFAULT_THEME, ...readCachedTheme(), ...partial };
+export function applyTheme(partial: Partial<ThemeSettings> = {}, root: HTMLElement = document.documentElement, scope: ThemeScope = themeScope()): ThemeSettings {
+  const t: ThemeSettings = { ...DEFAULT_THEME, ...readCachedTheme(scope), ...partial };
   const { h, c } = resolveAccent(t.accent);
   // الكروما بتتقلّل تلقائي لو لون الشركة مش بيحقق تباين كفاية
   const fitted = fitBrandChroma(h, c);
@@ -83,24 +96,40 @@ export function applyTheme(partial: Partial<ThemeSettings> = {}, root: HTMLEleme
   else delete root.dataset.tone;
   if (t.mode === "system") delete root.dataset.theme;
   else root.dataset.theme = t.mode;
-  safeSet(CACHE_KEY, JSON.stringify(t));
-  if (t.mode !== "system") safeSet(MODE_KEY, t.mode);
+  safeSet(cacheKey(scope), JSON.stringify(t));
+  if (t.mode !== "system") safeSet(modeKey(scope), t.mode);
+  appliedScope = scope;
   return t;
 }
 
-export function readCachedTheme(): Partial<ThemeSettings> {
-  const raw = safeGet(CACHE_KEY);
-  let cached: Partial<ThemeSettings> = {};
-  if (raw) {
+export function readCachedTheme(scope: ThemeScope = themeScope()): Partial<ThemeSettings> {
+  const parse = (raw: string | null): Partial<ThemeSettings> | null => {
+    if (!raw) return null;
     try {
-      cached = JSON.parse(raw) as Partial<ThemeSettings>;
+      const v = JSON.parse(raw) as unknown;
+      return v && typeof v === "object" ? (v as Partial<ThemeSettings>) : null;
     } catch {
-      cached = {};
+      return null;
     }
-  }
-  const legacy = safeGet(MODE_KEY);
-  if (!cached.mode && (legacy === "light" || legacy === "dark")) cached.mode = legacy;
+  };
+  const own = parse(safeGet(cacheKey(scope)));
+  // نطاق لسه ما اتحفظش له اختيار: نبدأ من القديم المشترك مرة واحدة (وبعدها كل نطاق لوحده).
+  const cached: Partial<ThemeSettings> = own ?? parse(safeGet(LEGACY_CACHE_KEY)) ?? {};
+  const mode = safeGet(modeKey(scope)) ?? (own ? null : safeGet(LEGACY_MODE_KEY));
+  if (!cached.mode && (mode === "light" || mode === "dark")) cached.mode = mode;
   return cached;
+}
+
+let appliedScope: ThemeScope | null = null;
+
+/** السيستم والبوابة بيتنقلوا لبعض من غير reload: لما النطاق يتغيّر نرجّع ثيم النطاق الجديد بدل ما نسيب ثيم القديم. */
+export function watchThemeScope(): () => void {
+  const h = () => {
+    const now = themeScope();
+    if (appliedScope !== null && now !== appliedScope) applyTheme({}, document.documentElement, now);
+  };
+  window.addEventListener("popstate", h);
+  return () => window.removeEventListener("popstate", h);
 }
 
 /** يتنادى أول حاجة في main.tsx (والـ gallery) قبل أول رسم. */

@@ -17,8 +17,10 @@
     <script>
       /* بيحط الثيم قبل أول رسم عشان مفيش وميض. نفس مفاتيح التخزين اللي في theme-runtime.ts */
       try {
-        var c = JSON.parse(localStorage.getItem("hypertech-theme-v2") || "{}");
-        var m = c.mode || localStorage.getItem("hypertech-theme-mode");
+        var sc = /^\/v2\/portal(\/|$)/.test(location.pathname) ? "portal" : "staff";
+        var own = localStorage.getItem("hypertech-theme-v3:" + sc);
+        var c = JSON.parse(own || localStorage.getItem("hypertech-theme-v2") || "{}");
+        var m = c.mode || localStorage.getItem("hypertech-theme-mode:" + sc) || (own ? null : localStorage.getItem("hypertech-theme-mode"));
         if (m === "light" || m === "dark")
           document.documentElement.dataset.theme = m;
         if (c.density) document.documentElement.dataset.density = c.density;

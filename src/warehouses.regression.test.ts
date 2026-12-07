@@ -113,7 +113,9 @@ describe("رسائل الترجر", () => {
 describe("مسارات حركة المخزون كلها بتعدّي من stock.ts", () => {
   it("تعديل inventory_items.qty المباشر مسموح بس في PATCH الأصناف (التريجر بيحوّله) وتكلفة المتوسط", () => {
     const users = srcFiles.filter((f) => /\.update\(inventoryItemsTable\)/.test(read(f)));
-    expect(users.sort()).toEqual(["src/lib/inventoryCost.ts", "src/routes/inventory.ts"]);
+    // wipItems.ts بيغيّر فئة صنف الوسيط (بدون رصيد) بس، مش الكمية
+    expect(users.sort()).toEqual(["src/lib/inventoryCost.ts", "src/lib/wipItems.ts", "src/routes/inventory.ts"]);
+    expect(read("src/lib/wipItems.ts")).not.toMatch(/\.set\(\{[^}]*\bqty\b/);
     expect(read("src/lib/inventoryCost.ts")).toMatch(/set\(\{ avgCost: next \}\)/);
   });
   it("مفيش كود بيدخل في stock_movements غير applyStockMovement", () => {

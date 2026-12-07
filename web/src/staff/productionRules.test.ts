@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { availableTabs, countByStatus, defectSuggestions, directorError, isPositiveQty, ncrOrderOk, partialQtyError, requestActions, canCloseNcr, canCreateRequest } from "./productionRules";
+import { availableTabs, defaultTab, countByStatus, defectSuggestions, directorError, isPositiveQty, ncrOrderOk, partialQtyError, requestActions, canCloseNcr, canCreateRequest } from "./productionRules";
 
 describe("إجراءات طلب الإنتاج حسب الدور والحالة", () => {
   it("المخزن بيقرر بس لما الطلب بانتظاره", () => {
@@ -18,11 +18,11 @@ describe("إجراءات طلب الإنتاج حسب الدور والحالة"
   it("إنشاء الطلب والتبويبات", () => {
     expect(canCreateRequest("supervisor")).toBe(true);
     expect(canCreateRequest("storekeeper")).toBe(false);
-    expect(availableTabs("storekeeper")).toEqual(["requests", "orders"]);
-    expect(availableTabs("production_quality_controller")).toEqual(["orders", "inspect", "execution", "quality", "trace", "oee"]);
-    expect(availableTabs("raw_material_quality_controller")).toEqual(["orders"]);
-    expect(availableTabs("supervisor")).toEqual(["requests", "orders", "execution", "quality", "trace", "oee"]);
-    expect(availableTabs("sales_manager")).toEqual(["orders"]);
+    expect(availableTabs("storekeeper")).toEqual(["requests", "orders", "wip"]);
+    expect(availableTabs("production_quality_controller")).toEqual(["orders", "wip", "inspect", "execution", "quality", "trace", "oee"]);
+    expect(availableTabs("raw_material_quality_controller")).toEqual(["orders", "wip"]);
+    expect(availableTabs("supervisor")).toEqual(["requests", "orders", "wip", "execution", "quality", "trace", "oee"]);
+    expect(availableTabs("sales_manager")).toEqual(["orders", "wip"]);
     expect(availableTabs("online_seller")).toEqual([]);
     expect(canCloseNcr("supervisor")).toBe(false);
     expect(canCloseNcr("production_quality_controller")).toBe(true);
@@ -63,5 +63,14 @@ describe("أدوات الجودة", () => {
   });
   it("اقتراح أكواد العيوب بالأكثر استخدامًا", () => {
     expect(defectSuggestions([{ defectCode: "خدش" }, { defectCode: "كسر" }, { defectCode: "خدش" }, { defectCode: " " }])).toEqual(["خدش", "كسر"]);
+  });
+});
+
+describe("التبويب الافتراضي", () => {
+  it("مايفتحش على الأوامر ولا إنتاج الوسيط لو فيه تبويب تاني، وإلا الأوامر", () => {
+    expect(defaultTab(["orders", "wip", "inspect", "quality"])).toBe("inspect");
+    expect(defaultTab(["requests", "orders", "wip"])).toBe("requests");
+    expect(defaultTab(["orders", "wip"])).toBe("orders");
+    expect(defaultTab([])).toBeUndefined();
   });
 });

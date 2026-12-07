@@ -1,9 +1,20 @@
+/** @format */
+
 (() => {
   const $ = (id) => document.getElementById(id);
   const api = (path, options) => window.HyperTechAuth.request(path, options);
-  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[char]));
+  const esc = (value) =>
+    String(value ?? "").replace(
+      /[&<>"']/g,
+      (char) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[char],
+    );
   const state = { page: 1, pageSize: 20, currentCase: null };
 
   const labels = {
@@ -16,7 +27,12 @@
       completed: "مكتملة",
       closed: "مغلقة",
     },
-    priority: { urgent: "عاجلة", high: "مرتفعة", normal: "عادية", low: "منخفضة" },
+    priority: {
+      urgent: "عاجلة",
+      high: "مرتفعة",
+      normal: "عادية",
+      low: "منخفضة",
+    },
     risk: { high: "مرتفع", medium: "متوسط", low: "منخفض" },
     lineStatus: {
       received: "مستلمة",
@@ -26,13 +42,20 @@
     },
   };
 
-  const formatTimestamp = (value) => value
-    ? new Intl.DateTimeFormat("ar-EG", {
-      dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Cairo",
-    }).format(new Date(value))
+  const formatTimestamp = (value) =>
+    value ?
+      new Intl.DateTimeFormat("ar-EG", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Africa/Cairo",
+      }).format(new Date(value))
     : "—";
-  const formatDate = (value) => value
-    ? new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium", timeZone: "Africa/Cairo" }).format(new Date(`${value}T00:00:00Z`))
+  const formatDate = (value) =>
+    value ?
+      new Intl.DateTimeFormat("ar-EG", {
+        dateStyle: "medium",
+        timeZone: "Africa/Cairo",
+      }).format(new Date(`${value}T00:00:00Z`))
     : "—";
   const setStatus = (message, error = false) => {
     $("status").textContent = message || "";
@@ -75,9 +98,10 @@
   }
 
   function renderProductionLines(rows) {
-    $("productionClaimRows").innerHTML = rows.map((line) => {
-      const awaiting = line.workflowStatus === "awaiting_operations_claim";
-      return `
+    $("productionClaimRows").innerHTML = rows
+      .map((line) => {
+        const awaiting = line.workflowStatus === "awaiting_operations_claim";
+        return `
         <tr>
           <td>${esc(line.orderNumber)}</td>
           <td>${esc(line.productName)}</td>
@@ -86,16 +110,23 @@
           <td>${esc(awaiting ? "في انتظار الاستلام" : "تم الاستلام")}</td>
           <td>${esc(line.claimedByName || "—")}</td>
           <td>
-            ${awaiting
-              ? `<button class="button success claim-production-line" data-id="${esc(line.id)}">استلام السطر</button>`
-              : '<span class="muted">تم الاستلام</span>'}
+            ${
+              awaiting ?
+                `<button class="button success claim-production-line" data-id="${esc(line.id)}">استلام السطر</button>`
+              : '<span class="muted">تم الاستلام</span>'
+            }
           </td>
         </tr>
       `;
-    }).join("");
-    $("productionClaimRows").querySelectorAll(".claim-production-line").forEach((button) => {
-      button.addEventListener("click", () => claimProductionLine(Number(button.dataset.id), button));
-    });
+      })
+      .join("");
+    $("productionClaimRows")
+      .querySelectorAll(".claim-production-line")
+      .forEach((button) => {
+        button.addEventListener("click", () =>
+          claimProductionLine(Number(button.dataset.id), button),
+        );
+      });
   }
 
   async function loadProductionLines() {
@@ -118,7 +149,9 @@
   async function claimProductionLine(id, button) {
     setPending(button, true);
     try {
-      await api(`/operations-manager/production-orders/${id}/claim`, { method: "POST" });
+      await api(`/operations-manager/production-orders/${id}/claim`, {
+        method: "POST",
+      });
       setStatus("تم استلام سطر الإنتاج. أصبح جاهزًا لمدير الإنتاج.");
       await loadProductionLines();
     } catch (error) {
@@ -138,7 +171,10 @@
 
   function filterParams(page = state.page) {
     const form = new FormData($("filtersForm"));
-    const params = new URLSearchParams({ page: String(page), pageSize: String(state.pageSize) });
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(state.pageSize),
+    });
     for (const [key, value] of form.entries()) {
       if (key === "overdue") {
         params.set(key, "true");
@@ -158,10 +194,14 @@
     select.disabled = true;
     try {
       const staff = await api("/operations-manager/staff");
-      const options = Array.isArray(staff)
-        ? staff.map((member) =>
-          `<option value="${esc(member.id)}">${esc(member.name || "مستخدم بلا اسم")}</option>`,
-        ).join("")
+      const options =
+        Array.isArray(staff) ?
+          staff
+            .map(
+              (member) =>
+                `<option value="${esc(member.id)}">${esc(member.name || "مستخدم بلا اسم")}</option>`,
+            )
+            .join("")
         : "";
       select.innerHTML = `<option value="">كل المسؤولين</option>${options}`;
     } catch (error) {
@@ -185,14 +225,17 @@
 
     setPending(button, true);
     try {
-      const result = await api("/operations-manager/cases/from-sales-order-number", {
-        method: "POST",
-        body: JSON.stringify({ orderNumber, priority }),
-      });
+      const result = await api(
+        "/operations-manager/cases/from-sales-order-number",
+        {
+          method: "POST",
+          body: JSON.stringify({ orderNumber, priority }),
+        },
+      );
       setStatus(
-        result.idempotentReplay
-          ? "أمر البيع موجود بالفعل في مدير التشغيل."
-          : "تم استقبال أمر البيع وإنشاء حالة تشغيل.",
+        result.idempotentReplay ?
+          "أمر البيع موجود بالفعل في مدير التشغيل."
+        : "تم استقبال أمر البيع وإنشاء حالة تشغيل.",
       );
       $("receiveOrderForm").reset();
       $("filtersForm").reset();
@@ -205,7 +248,9 @@
   }
 
   function renderCases(items) {
-    $("caseInbox").innerHTML = items.map((item) => `
+    $("caseInbox").innerHTML = items
+      .map(
+        (item) => `
       <article class="case-card risk-${esc(item.riskLevel)}" tabindex="0" data-case-id="${esc(item.id)}">
         <div class="case-card-top">
           <strong>${esc(item.caseNumber)}</strong>
@@ -221,13 +266,20 @@
         </dl>
         <footer>آخر تحديث: ${esc(formatTimestamp(item.updatedAt))}</footer>
       </article>
-    `).join("");
-    $("caseInbox").querySelectorAll("[data-case-id]").forEach((card) => {
-      card.addEventListener("click", () => openCase(Number(card.dataset.caseId)));
-      card.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") openCase(Number(card.dataset.caseId));
+    `,
+      )
+      .join("");
+    $("caseInbox")
+      .querySelectorAll("[data-case-id]")
+      .forEach((card) => {
+        card.addEventListener("click", () =>
+          openCase(Number(card.dataset.caseId)),
+        );
+        card.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ")
+            openCase(Number(card.dataset.caseId));
+        });
       });
-    });
   }
 
   function renderPagination(pagination) {
@@ -241,20 +293,28 @@
       <span>صفحة ${esc(page)} من ${esc(totalPages)} — ${esc(total)} حالة</span>
       <button class="button" data-page="${page + 1}" ${page >= totalPages ? "disabled" : ""}>التالي</button>
     `;
-    $("pagination").querySelectorAll("[data-page]").forEach((button) => {
-      button.addEventListener("click", () => loadCases(Number(button.dataset.page)));
-    });
+    $("pagination")
+      .querySelectorAll("[data-page]")
+      .forEach((button) => {
+        button.addEventListener("click", () =>
+          loadCases(Number(button.dataset.page)),
+        );
+      });
   }
 
   async function loadCases(page = 1) {
     state.page = page;
     setViewState("loading");
     try {
-      const result = await api(`/operations-manager/cases?${filterParams(page)}`);
+      const result = await api(
+        `/operations-manager/cases?${filterParams(page)}`,
+      );
       const items = Array.isArray(result.items) ? result.items : [];
       if (!items.length) {
         $("caseInbox").innerHTML = "";
-        renderPagination(result.pagination || { page, totalPages: 0, total: 0 });
+        renderPagination(
+          result.pagination || { page, totalPages: 0, total: 0 },
+        );
         setViewState("empty");
         setStatus("لا توجد حالات مطابقة.");
         return;
@@ -275,7 +335,8 @@
     const record = result.case;
     state.currentCase = record;
     $("detailTitle").textContent = `الحالة ${record.caseNumber}`;
-    $("detailSubtitle").textContent = `آخر تحديث: ${formatTimestamp(record.updatedAt)}`;
+    $("detailSubtitle").textContent =
+      `آخر تحديث: ${formatTimestamp(record.updatedAt)}`;
     $("detailSummary").innerHTML = `
       <div><span>العميل</span><strong>${esc(record.customerDisplayName || "غير محدد")}</strong></div>
       <div><span>أمر البيع</span><strong>${esc(record.salesOrderId)}</strong></div>
@@ -286,12 +347,20 @@
       <div><span>عدد السطور</span><strong>${esc(linesCount(result.lines))}</strong></div>
     `;
     const lines = Array.isArray(result.lines) ? result.lines : [];
-    $("detailLines").innerHTML = lines.map((line) => `
+    $("detailLines").innerHTML =
+      lines
+        .map(
+          (line) => `
       <tr><td>${esc(line.productNameSnapshot)}</td><td>${esc(line.orderedQty)}</td><td>${esc(line.baseUnit)}</td><td>${esc(labels.lineStatus[line.lineStatus] || line.lineStatus || "غير محددة")}</td></tr>
-    `).join("") || '<tr><td colspan="4">لا توجد سطور.</td></tr>';
+    `,
+        )
+        .join("") || '<tr><td colspan="4">لا توجد سطور.</td></tr>';
     $("startValidation").hidden = record.status !== "received";
     $("completeValidation").hidden = record.status !== "under_validation";
-    $("requestClarification").hidden = !["received", "under_validation"].includes(record.status);
+    $("requestClarification").hidden = ![
+      "received",
+      "under_validation",
+    ].includes(record.status);
     $("caseDetail").hidden = false;
     $("caseDetail").scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -346,7 +415,9 @@
     }
   });
   $("refreshProductionLines").addEventListener("click", loadProductionLines);
-  $("closeDetail").addEventListener("click", () => { $("caseDetail").hidden = true; });
+  $("closeDetail").addEventListener("click", () => {
+    $("caseDetail").hidden = true;
+  });
   $("startValidation").addEventListener("click", () => {
     if (state.currentCase) {
       mutateCase(

@@ -44,7 +44,7 @@ describe("recipesCore — الأرقام", () => {
 
 describe("recipesCore — القائمة", () => {
   const rows = [row({ id: 1 }), row({ id: 2, productName: "بنطلون", productCode: "FG-2", isActive: false }), row({ id: 3, productName: "جاكت", productCode: null, foundationItemId: null })];
-  it("الإحصائيات", () => expect(recipeStats(rows)).toEqual({ total: 3, active: 2, inactive: 1, unlinked: 1 }));
+  it("الإحصائيات", () => expect(recipeStats(rows)).toEqual({ total: 3, active: 2, inactive: 1, unlinked: 1, wip: 0 }));
   it("البحث بالاسم والكود والفلتر", () => {
     expect(filterRecipes(rows, "fg-2", "all").map((r) => r.id)).toEqual([2]);
     expect(filterRecipes(rows, "", "inactive").map((r) => r.id)).toEqual([2]);
