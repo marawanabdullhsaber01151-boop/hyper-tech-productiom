@@ -56,4 +56,14 @@ describe("W6: أوامر الإنتاج الداخلية للمنتجات الو
     expect(wf).toContain('locked.orderKind === "internal_wip" ? await wipInventoryItemForRecipe(tx, locked.bomRecipeId)');
     expect(wf).toContain("internalItemId !== null ? true");
   });
+  it("W7: نوع مصدر الأمر لازم يكون من القيد المسموح في القاعدة (أمر داخلي بنوع مصدر جديد كان بيقع وقت الإدخال)", () => {
+    const allowed = [...read("migrations/0056_phase2_lifecycle_controls.sql").matchAll(/'([a-z_]+)',?\s*(?=\n|\))/g)].map((m) => m[1]);
+    expect(allowed).toContain("direct_workflow");
+    const used = new Set<string>();
+    for (const f of ["src/routes/production-workflow.ts", "src/routes/production-requests.ts", "src/routes/portal.ts", "src/routes/production-lifecycle.ts"]) {
+      for (const m of read(f).matchAll(/canonicalSourceType: "([a-z_]+)"/g)) used.add(m[1]!);
+    }
+    expect(used.size).toBeGreaterThan(0);
+    for (const u of used) expect(allowed, `نوع المصدر ${u}`).toContain(u);
+  });
 });

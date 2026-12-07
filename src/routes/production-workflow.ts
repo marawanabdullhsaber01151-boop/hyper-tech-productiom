@@ -556,7 +556,8 @@ router.post(
             orderNumber,
             workflowStatus: "awaiting_operations_claim",
             orderKind: "internal_wip",
-            canonicalSourceType: "internal_wip",
+            // النوع المسموح في قيد القاعدة (0056). كونه أمر داخلي بيتحدد من order_kind مش من نوع المصدر.
+            canonicalSourceType: "direct_workflow",
             canonicalSourceRevision: 1,
             sourceReference: orderNumber,
             productSnapshot: snapshot.product,
@@ -600,7 +601,7 @@ router.post(
           actorUserId: user.userId,
           actorName: user.username,
           source: "api",
-          metadata: { sourceType: "internal_wip" },
+          metadata: { sourceType: "direct_workflow", orderKind: "internal_wip" },
         });
         return inserted;
       });
