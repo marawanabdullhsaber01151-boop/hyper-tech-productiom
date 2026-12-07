@@ -58,4 +58,25 @@ describe("الخطوة 59أ: إشعارات السلامة وتتبّع الدف
     expect(isExternalNotice("safety_notice")).toBe(true);
     expect(read("src/lib/systemHealth.ts")).toContain('id: "safety_ack_overdue"');
   });
+  it("الويب: أدوار الشاشة = أدوار السيرفر، والقايمة والمسارات والدليل والبوابة والتنبيه", () => {
+    const core = read("src/lib/safetyCore.ts");
+    const roles = (src: string, name: string) => [...src.slice(src.indexOf(name)).split("]")[0]!.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort().join(",");
+    const web = read("web/src/staff/staffRoles.ts");
+    // SAFETY_VIEW_ROLES في السيرفر = أدوار الإدارة + مدير المبيعات (مكتوبة بالنشر)
+    expect(roles(web, "SAFETY_PAGE_ROLES")).toBe([...roles(core, "SAFETY_MANAGE_ROLES").split(","), "sales_manager"].sort().join(","));
+    expect(core).toMatch(/SAFETY_VIEW_ROLES = \[\.\.\.SAFETY_MANAGE_ROLES, "sales_manager"\]/);
+    expect(roles(web, "SAFETY_MANAGE_PAGE_ROLES")).toBe(roles(core, "SAFETY_MANAGE_ROLES"));
+    expect(read("src/lib/departments.ts")).toContain('href: "/v2/staff/safety-notices"');
+    expect(read("web/src/app/App.tsx")).toContain('path: "/staff/safety-notices"');
+    expect(read("web/src/staff/guideScreens.ts")).toContain('id: "safetyNotices"');
+    expect(read("web/src/portal/routes.tsx")).toContain('path: "/portal/safety"');
+    expect(read("web/src/portal/screens/Home.tsx")).toContain('navigate("/portal/safety")');
+    expect(read("web/src/portal/screens/Notifications.tsx")).toContain('"safety_notice"');
+  });
+  it("أدوار الأرضية بتتحجب عنها هوية العملاء في المعاينة والتفاصيل", () => {
+    expect(route).toContain("FACTORY_FLOOR_ROLES.has(req.user!.role)");
+    expect(route).toMatch(/maskCompanies\(p\.companies, masked\)/);
+    expect(route).toMatch(/ackedBy: null/);
+  });
 });
+

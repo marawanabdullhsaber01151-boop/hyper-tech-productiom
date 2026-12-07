@@ -39,6 +39,8 @@ import { supplierReturnsCopy } from "./supplierReturns";
 import { movementsCopy } from "./movements";
 import { pageHelpCopy } from "./pageHelp";
 import { feedbackCopy } from "./feedback";
+import { safetyCopy } from "./safety";
+import { portalSafetyCopy } from "./portalSafety";
 import { portalFeedbackCopy } from "./portalFeedback";
 
 export const lazyCopies = {
@@ -79,5 +81,7 @@ export const lazyCopies = {
   movements: movementsCopy,
   pageHelp: pageHelpCopy,
   feedback: feedbackCopy,
+  safety: safetyCopy,
+  portalSafety: portalSafetyCopy,
   portalFeedback: portalFeedbackCopy,
 } as const;

@@ -162,3 +162,13 @@
 .pt-fb__chip { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3); border: 1px solid var(--c-border-1); border-radius: 999px; background: var(--c-surface-1); cursor: pointer; font-size: var(--fs-sm); min-block-size: 2.5rem; }
 .pt-fb__chip:has(input:checked) { border-color: var(--c-brand); background: var(--c-brand-soft); color: var(--c-brand-text); }
 .pt-fb__label { display: grid; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--c-text-2); }
+
+/* إشعارات السلامة (59) */
+.pt-saf { display: grid; gap: var(--sp-2); margin-block-end: var(--sp-3); }
+.pt-saf__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pt-saf__title { margin: 0; font-size: var(--fs-md); }
+.pt-saf__body { margin: 0; white-space: pre-wrap; line-height: 1.8; }
+.pt-saf__action { margin: 0; font-weight: 700; }
+.pt-saf__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.pt-saf__due { color: var(--c-text-2); font-size: var(--fs-sm); }
+.pt-saf__due.is-late { color: var(--c-danger); font-weight: 700; }

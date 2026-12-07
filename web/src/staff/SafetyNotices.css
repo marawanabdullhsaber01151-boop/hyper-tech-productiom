@@ -1,0 +1,9 @@
+.saf-section { display: grid; gap: var(--sp-2); }
+.saf-section h3 { margin: 0; font-size: var(--fs-md); }
+.saf-list { margin: 0; padding-inline-start: var(--sp-4); display: grid; gap: var(--sp-1); line-height: 1.7; }
+.saf-muted { color: var(--c-text-3); font-size: var(--fs-sm); }
+.saf-body { margin: 0; white-space: pre-wrap; line-height: 1.8; }
+.saf-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.saf-progress { display: grid; gap: var(--sp-1); justify-items: start; }
+.saf-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.saf-pv { display: grid; gap: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--c-border-1); border-radius: var(--r-md); background: var(--c-surface-1); }

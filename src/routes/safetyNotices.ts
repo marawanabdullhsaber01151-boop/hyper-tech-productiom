@@ -8,7 +8,8 @@ import type { NextFunction, Request, Response } from "express";
 import { db } from "../db";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { requirePortalAuth } from "../middleware/portal-auth";
-import { LOT_MAX, SAFETY_MANAGE_ROLES, SAFETY_VIEW_ROLES } from "../lib/safetyCore";
+import { FACTORY_FLOOR_ROLES } from "../lib/fieldMasking";
+import { LOT_MAX, SAFETY_MANAGE_ROLES, SAFETY_VIEW_ROLES, maskCompanies, maskManual } from "../lib/safetyCore";
 import { ackNotice, closeNotice, createNotice, deleteDraft, getNotice, listNotices, portalNotices, previewAffected, sendNotice, type Actor } from "../lib/safetyNotices";
 import { parseBefore } from "../lib/movementsCore";
 
@@ -22,6 +23,9 @@ const send = (res: Response, next: NextFunction, e: unknown) => {
   }
   next(e);
 };
+
+// أدوار الأرضية مابتشوفش هوية العملاء (نفس سياسة أوامر الإنتاج)
+const maskedFor = (req: Request): boolean => FACTORY_FLOOR_ROLES.has(req.user!.role);
 
 const actorOf = (req: Request): Actor => ({ userId: req.user!.userId, username: req.user!.username, ip: req.ip, userAgent: req.get("user-agent") });
 const idOf = (req: Request, res: Response): number | null => {
@@ -40,7 +44,9 @@ router.get("/safety-notices/affected", requireAuth, requireRole(...SAFETY_MANAGE
       res.status(400).json({ error: { message: "رقم التشغيلة مطلوب" } });
       return;
     }
-    res.json(await previewAffected(db, lot));
+    const p = await previewAffected(db, lot);
+    const masked = maskedFor(req);
+    res.json({ ...p, companies: maskCompanies(p.companies, masked), manual: maskManual(p.manual, masked) });
   } catch (err) {
     send(res, next, err);
   }
@@ -65,7 +71,8 @@ router.get("/safety-notices/:id", requireAuth, requireRole(...SAFETY_VIEW_ROLES)
       res.status(404).json({ error: { message: "الإشعار مش موجود" } });
       return;
     }
-    res.json(out);
+    const masked = maskedFor(req);
+    res.json({ ...out, manual: maskManual(out.manual, masked), recipients: masked ? maskCompanies(out.recipients, true).map((r) => ({ ...r, ackedBy: null })) : out.recipients });
   } catch (err) {
     send(res, next, err);
   }

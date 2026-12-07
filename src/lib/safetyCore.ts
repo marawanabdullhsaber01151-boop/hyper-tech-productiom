@@ -145,3 +145,17 @@ export function followupTaskText(n: { kind: NoticeKind; title: string; lot: stri
 
 /** الاستدعاء والتنبيه عاجل، والمعلومات عادي. */
 export const taskPriority = (kind: NoticeKind): "urgent" | "high" | "normal" => (kind === "recall" ? "urgent" : kind === "safety" ? "high" : "normal");
+
+/**
+ * أدوار الأرضية (مدير الإنتاج، مهندس الجودة...) بتتحجب عنها هوية العملاء في أوامر الإنتاج (fieldMasking). نفس القاعدة هنا:
+ * بتشوف التشغيلة وعدد العملاء والأوامر والحالة، من غير اسم العميل ولا تليفونه ولا اسم اللي أقرّ.
+ */
+export const maskedCompany = (index: number): string => `عميل ${index + 1}`;
+
+export function maskManual<T extends { customerName: string | null; customerPhone: string | null }>(rows: readonly T[], masked: boolean): T[] {
+  return rows.map((r) => (masked ? { ...r, customerName: null, customerPhone: null } : r));
+}
+
+export function maskCompanies<T extends { company: string }>(rows: readonly T[], masked: boolean): T[] {
+  return rows.map((r, i) => (masked ? { ...r, company: maskedCompany(i) } : r));
+}

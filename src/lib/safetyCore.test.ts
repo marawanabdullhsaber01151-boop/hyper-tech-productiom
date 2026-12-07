@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ackDueAt, ackHoursFrom, classifyOrders, cleanNotice, followupTaskText, normalizeLot, portalNoticeText, progressOf, recipientState, taskPriority,
-  SAFETY_MANAGE_ROLES, SAFETY_VIEW_ROLES, type TraceOrder,
+  SAFETY_MANAGE_ROLES, SAFETY_VIEW_ROLES, maskCompanies, maskManual, maskedCompany, type TraceOrder,
 } from "./safetyCore";
 
 const o = (orderId: number, orderNumber: string, status: string, portalCustomerId: number | null, extra: Partial<TraceOrder> = {}): TraceOrder => ({
@@ -108,5 +108,16 @@ describe("النصوص والأولوية والأدوار", () => {
     for (const r of SAFETY_MANAGE_ROLES) expect(SAFETY_VIEW_ROLES).toContain(r);
     expect(SAFETY_VIEW_ROLES).toContain("sales_manager");
     expect(SAFETY_MANAGE_ROLES).not.toContain("sales_manager");
+  });
+});
+
+describe("إخفاء هوية العملاء عن أدوار الأرضية", () => {
+  it("بيبدّل الاسم بترقيم ويشيل الاسم والتليفون، ومن غير إخفاء الحاجة زي ما هي", () => {
+    const cs = [{ company: "شركة س", n: 1 }, { company: "شركة ص", n: 2 }];
+    expect(maskCompanies(cs, true)).toEqual([{ company: maskedCompany(0), n: 1 }, { company: maskedCompany(1), n: 2 }]);
+    expect(maskCompanies(cs, false)).toEqual(cs);
+    const ms = [{ orderNumber: "PO-1", customerName: "عميل", customerPhone: "010" }];
+    expect(maskManual(ms, true)).toEqual([{ orderNumber: "PO-1", customerName: null, customerPhone: null }]);
+    expect(maskManual(ms, false)).toEqual(ms);
   });
 });

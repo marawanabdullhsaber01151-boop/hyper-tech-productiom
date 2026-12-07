@@ -10,7 +10,9 @@ import { useCart } from "../cart";
 import type { ChannelsInfo, OrderBatch, Paged } from "../types";
 import { BatchCard, reorderBatch } from "./Orders";
 import { ListSkeleton, LoadError } from "./shared";
+import "../../copy/portalSafety";
 import { guideSeen, markGuideSeen } from "../guideSeen";
+import { pendingNotices, type PortalNotice } from "../safetyCore";
 
 export function Home() {
   const auth = useAuth();
@@ -23,6 +25,8 @@ export function Home() {
     await reorderBatch(b);
     navigate("/portal/cart");
   });
+  const safety = useQuery((signal) => api.get<{ items: PortalNotice[] }>("/portal/safety-notices", { signal }).catch(() => null), []);
+  const safetyPending = pendingNotices(safety.data?.items ?? []);
   const unsecured = sec.data && sec.data.channels.filter((c) => c.verified).length === 0 && sec.data.recoveryCodesLeft === 0;
   const latest = orders.data?.data ?? [];
 
@@ -33,6 +37,11 @@ export function Home() {
         <h1 class="pt-hello__name">{t("p.home.hello", { name: auth.customer?.fullName?.split(" ")[0] ?? "" })}</h1>
       </div>
       <div class="pt-alerts">
+        {safetyPending > 0 ? (
+          <InlineAlert tone="danger" title={t("p.saf.title")} action={<Button size="sm" onClick={() => navigate("/portal/safety")}>{t("p.saf.open")}</Button>}>
+            {t("p.saf.banner", { n: String(safetyPending) })}
+          </InlineAlert>
+        ) : null}
         {!welcomeHidden && !guideSeen(auth.member?.id) ? (
           <InlineAlert
             tone="info"

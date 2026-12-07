@@ -297,7 +297,7 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
     id: "quality",
     label: "الجودة",
     icon: "shield-halved",
-    roles: ["chairman", "raw_material_quality_controller", "quality_engineer", "production_quality_controller"],
+    roles: ["chairman", "executive_manager", "operations_manager", "production_manager", "sales_manager", "raw_material_quality_controller", "quality_engineer", "production_quality_controller"],
     subFunctions: [
       {
         id: "quality-control",
@@ -306,6 +306,14 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
         pages: [
           { id: "factory-quality-controller", label: "مراقب الجودة", href: "/v2/staff/production?tab=inspect", roles: ["chairman", "raw_material_quality_controller", "quality_engineer", "production_quality_controller"] },
           { id: "raw-material-inspection", label: "فحص الخامات الواردة", href: "/v2/staff/receiving", roles: ["chairman", "raw_material_quality_controller"] },
+        ],
+      },
+      {
+        id: "safety-notices",
+        label: "السلامة وتتبّع الدفعة",
+        roles: ["chairman", "executive_manager", "operations_manager", "production_manager", "quality_engineer", "sales_manager"],
+        pages: [
+          { id: "safety-notices", label: "إشعارات السلامة", href: "/v2/staff/safety-notices", roles: ["chairman", "executive_manager", "operations_manager", "production_manager", "quality_engineer", "sales_manager"] },
         ],
       },
     ],

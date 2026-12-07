@@ -25,12 +25,5 @@
   "POST /operations-control/sales-orders/:id/draft-plan": "backlog: م2 مركز التشغيل (حفظ الخطة كمسودة)",
   "GET /foundation/transitions": "backlog: جدول انتقالات الحالات بدون شاشة (قرار 35ب: مش فيه استعمال تشغيلي)",
   "POST /foundation/transitions": "backlog: إدارة انتقالات الحالات بدون شاشة (قرار 35ب)",
-  "POST /foundation/validate-transition": "backlog: فاحص انتقال حالة بدون شاشة (كان في الصفحة القديمة)",
-  "POST /portal/safety-notices/:id/ack": "backlog: واجهة الخطوة 59ب (شاشة الموظف وشاشة البوابة)",
-  "GET /safety-notices/affected": "backlog: واجهة الخطوة 59ب (شاشة الموظف وشاشة البوابة)",
-  "GET /safety-notices": "backlog: واجهة الخطوة 59ب (شاشة الموظف وشاشة البوابة)",
-  "GET /safety-notices/:id": "backlog: واجهة الخطوة 59ب (شاشة الموظف وشاشة البوابة)",
-  "POST /safety-notices": "backlog: واجهة الخطوة 59ب (شاشة الموظف وشاشة البوابة)",
-  "DELETE /safety-notices/:id": "backlog: واجهة الخطوة 59ب (شاشة الموظف وشاشة البوابة)",
-  "GET /portal/safety-notices": "backlog: واجهة الخطوة 59ب (شاشة الموظف وشاشة البوابة)"
+  "POST /foundation/validate-transition": "backlog: فاحص انتقال حالة بدون شاشة (كان في الصفحة القديمة)"
 }
