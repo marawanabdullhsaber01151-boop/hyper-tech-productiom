@@ -18,11 +18,11 @@ describe("إجراءات طلب الإنتاج حسب الدور والحالة"
   it("إنشاء الطلب والتبويبات", () => {
     expect(canCreateRequest("supervisor")).toBe(true);
     expect(canCreateRequest("storekeeper")).toBe(false);
-    expect(availableTabs("storekeeper")).toEqual(["requests", "orders", "wip"]);
-    expect(availableTabs("production_quality_controller")).toEqual(["orders", "wip", "inspect", "execution", "quality", "trace", "oee"]);
-    expect(availableTabs("raw_material_quality_controller")).toEqual(["orders", "wip"]);
-    expect(availableTabs("supervisor")).toEqual(["requests", "orders", "wip", "execution", "quality", "trace", "oee"]);
-    expect(availableTabs("sales_manager")).toEqual(["orders", "wip"]);
+    expect(availableTabs("storekeeper")).toEqual(["requests", "orders", "wip", "wipItems"]);
+    expect(availableTabs("production_quality_controller")).toEqual(["orders", "wip", "wipItems", "inspect", "execution", "quality", "trace", "oee"]);
+    expect(availableTabs("raw_material_quality_controller")).toEqual(["orders", "wip", "wipItems"]);
+    expect(availableTabs("supervisor")).toEqual(["requests", "orders", "wip", "wipItems", "execution", "quality", "trace", "oee"]);
+    expect(availableTabs("sales_manager")).toEqual(["orders", "wip", "wipItems"]);
     expect(availableTabs("online_seller")).toEqual([]);
     expect(canCloseNcr("supervisor")).toBe(false);
     expect(canCloseNcr("production_quality_controller")).toBe(true);
@@ -68,9 +68,9 @@ describe("أدوات الجودة", () => {
 
 describe("التبويب الافتراضي", () => {
   it("مايفتحش على الأوامر ولا إنتاج الوسيط لو فيه تبويب تاني، وإلا الأوامر", () => {
-    expect(defaultTab(["orders", "wip", "inspect", "quality"])).toBe("inspect");
-    expect(defaultTab(["requests", "orders", "wip"])).toBe("requests");
-    expect(defaultTab(["orders", "wip"])).toBe("orders");
+    expect(defaultTab(["orders", "wip", "wipItems", "inspect", "quality"])).toBe("inspect");
+    expect(defaultTab(["requests", "orders", "wip", "wipItems"])).toBe("requests");
+    expect(defaultTab(["orders", "wip", "wipItems"])).toBe("orders");
     expect(defaultTab([])).toBeUndefined();
   });
 });

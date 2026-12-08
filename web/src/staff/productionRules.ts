@@ -23,13 +23,13 @@ export const PRODUCTION_PAGE_ROLES = [...new Set<string>([...REQUEST_VIEW_ROLES,
 
 const has = (list: readonly string[], role: string) => list.includes(role);
 
-export type ProductionTab = "requests" | "orders" | "wip" | "inspect" | "execution" | "quality" | "trace" | "oee";
+export type ProductionTab = "requests" | "orders" | "wip" | "wipItems" | "inspect" | "execution" | "quality" | "trace" | "oee";
 
 /** التبويبات اللي الدور يشوفها: كل دور ما يشوفش غير اللي السيرفر هيسمحله بيه. */
 export function availableTabs(role: string): ProductionTab[] {
   const out: ProductionTab[] = [];
   if (has(REQUEST_VIEW_ROLES, role)) out.push("requests");
-  if (has(ORDER_VIEW_ROLES, role)) out.push("orders", "wip");
+  if (has(ORDER_VIEW_ROLES, role)) out.push("orders", "wip", "wipItems");
   if (has(QUALITY_DECIDE_ROLES, role) && has(ORDER_VIEW_ROLES, role)) out.push("inspect");
   if (has(QUALITY_VIEW_ROLES, role)) out.push("execution", "quality", "trace");
   if (has(OEE_READ_ROLES, role)) out.push("oee");
@@ -93,5 +93,5 @@ export function defectSuggestions(rows: readonly { defectCode: string }[], limit
 
 /** التبويب اللي بيتفتح من غير اختيار: أول تبويب مش «الأوامر» ولا «إنتاج الوسيط» (عشان كل دور يفتح على شغله القديم)، وإلا الأوامر. */
 export function defaultTab(allowed: ProductionTab[]): ProductionTab | undefined {
-  return allowed.find((x) => x !== "orders" && x !== "wip") ?? allowed[0];
+  return allowed.find((x) => x !== "orders" && x !== "wip" && x !== "wipItems") ?? allowed[0];
 }

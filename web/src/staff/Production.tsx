@@ -9,6 +9,7 @@ import { ProductionOee } from "./ProductionOee";
 import { ProductionOrders } from "./ProductionOrders";
 import { ProductionQuality, ProductionTrace } from "./ProductionQuality";
 import { ProductionRequests } from "./ProductionRequests";
+import { ProductionWipItems } from "./ProductionWipItems";
 import { PRODUCTION_PAGE_ROLES, availableTabs, defaultTab, type ProductionTab } from "./productionRules";
 import "./Production.css";
 
@@ -27,6 +28,7 @@ export function Production() {
     requests: { label: t("prd.tab.requests"), panel: <ProductionRequests /> },
     orders: { label: t("prd.tab.orders"), panel: <ProductionOrders kind="customer" /> },
     wip: { label: t("prd.tab.wip"), panel: <ProductionOrders kind="wip" /> },
+    wipItems: { label: t("prd.tab.wipItems"), panel: <ProductionWipItems /> },
     inspect: { label: t("prd.tab.inspect"), panel: <ProductionInspect /> },
     execution: { label: t("prd.tab.execution"), panel: <ProductionExecution /> },
     quality: { label: t("prd.tab.quality"), panel: <ProductionQuality /> },
