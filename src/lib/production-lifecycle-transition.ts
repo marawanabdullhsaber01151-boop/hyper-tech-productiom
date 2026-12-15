@@ -5,6 +5,7 @@ import {
 } from "../db/schema";
 import {
   assertCanonicalProductionTransition,
+  assertGenericTransitionAllowed,
   assertReason,
   requiredReasonForCanonicalTransition,
   type LifecycleAdjustmentType,
@@ -30,6 +31,8 @@ export type TransitionInput = {
   quantity?: string | null;
   relatedWorkflowOrderId?: number | null;
   actionKey?: string;
+  /** المسار العام /transition: يمنع الانتقالات اللي ليها أثر مخزون/جودة (L4). */
+  generic?: boolean;
 };
 
 export async function transitionCanonicalProductionOrder(
@@ -61,6 +64,7 @@ export async function transitionCanonicalProductionOrder(
   }
 
   assertCanonicalProductionTransition(before.workflowStatus, input.targetStatus);
+  if (input.generic) assertGenericTransitionAllowed(before.workflowStatus, input.targetStatus);
   if (requiredReasonForCanonicalTransition(before.workflowStatus, input.targetStatus)) {
     assertReason(input.reason);
   }

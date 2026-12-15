@@ -64,6 +64,7 @@ export const eInvoiceCopy = {
   "ei.v.date": "التاريخ",
   "ei.v.total": "الإجمالي",
   "ei.v.vat": "منها ضريبة",
+  "ei.v.cancelled": "الفاتورة دي أصلية لكنها ملغية (العميل لغى الطلب)",
 } as const;
 
 registerCopy(eInvoiceCopy);

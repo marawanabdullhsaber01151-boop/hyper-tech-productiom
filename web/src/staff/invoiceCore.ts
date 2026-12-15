@@ -4,7 +4,7 @@ export interface InvoiceLine { description: string; qty: string; unitPrice: stri
 export interface Invoice {
   id: number; invoiceNumber: string; orderId: number; orderNumber: string; customerName: string; issueDate: string;
   subtotal: string; taxRate: string; taxAmount: string; total: string; lines: InvoiceLine[]; seal: string; sealKeyId: string;
-  issuedByName: string; issuedAt: string; verifyUrl: string;
+  issuedByName: string; issuedAt: string; verifyUrl: string; cancelledAt?: string | null;
 }
 export interface InvoiceListRow {
   id: number; invoiceNumber: string; orderNumber: string; customerName: string; issueDate: string; total: string; issuedByName: string;

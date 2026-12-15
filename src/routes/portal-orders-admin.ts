@@ -200,6 +200,10 @@ router.get(`${BASE}/:batchRef`, ...view, async (req, res, next) => {
       cancelledAt: l.cancelledAt,
       cancelledByName: l.cancelledByName,
       cancelStage: l.cancelStage,
+      // ADR 0066: إلغاء العميل بعد التنفيذ: الإنتاج بيكمل والناتج للمخزن.
+      customerCancelledAt: l.customerCancelledAt,
+      customerCancelStage: l.customerCancelStage,
+      customerCancelReason: l.customerCancelReason,
       claimedAt: l.claimedAt,
       claimedByName: l.claimedByName,
       canCancel: isCancellableStatus(l.workflowStatus),
@@ -212,6 +216,7 @@ router.get(`${BASE}/:batchRef`, ...view, async (req, res, next) => {
     for (const l of lines) {
       if (l.claimedAt) events.push({ kind: "claimed", at: l.claimedAt, actor: l.claimedByName, note: null, line: l.productName });
       if (l.cancelledAt && !(review?.status === "rejected")) events.push({ kind: l.cancelStage ? "cancelled_late" : "cancelled", at: l.cancelledAt, actor: l.cancelledByName, note: l.cancelReason, line: l.productName });
+      if (l.customerCancelledAt) events.push({ kind: "cancelled_late", at: l.customerCancelledAt, actor: null, note: l.customerCancelReason, line: l.productName });
     }
     events.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 

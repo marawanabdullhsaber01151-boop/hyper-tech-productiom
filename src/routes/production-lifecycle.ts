@@ -244,6 +244,7 @@ router.post(
                   ? "closure"
                   : undefined,
           actionKey: `production.lifecycle.${input.targetStatus}`,
+          generic: true,
         }),
       );
       res.json({

@@ -6,7 +6,9 @@ import { useQuery } from "../api/hooks";
 import { t, type CopyKey } from "../copy";
 import { Button, Dialog, Field, InlineAlert, Radio, Select, StatusPill, Textarea } from "../design/components";
 import { formatNumber } from "../lib/format";
-import { PREPARE_ONLY_ROLES, chosenSource, decisionBody, defaultMode, defaultQty, materialsError, shortMaterials, sourceError, sourcesOf, shortageOf, type CheckedMaterial, type MaterialsMode } from "./materialsRules";
+import { PREPARE_ONLY_ROLES, chosenSource, decisionBody, defaultMode, defaultQty, materialsError, shortMaterials, sourceError, sourcesOf, shortageOf, wipShortage, type CheckedMaterial, type MaterialsMode } from "./materialsRules";
+import { InternalOrderDialog, type InternalOrderInitial } from "./ProductionInternalOrder";
+import { canCreateInternalOrder } from "./orderRules";
 import type { OrderRow } from "./ProductionOrders";
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -21,6 +23,7 @@ export function MaterialsDialog({ row, role, onClose, onDone }: { row: OrderRow;
   const [typed, setTyped] = useState<Record<number, string>>({});
   const [comment, setComment] = useState("");
   const [chosen, setChosen] = useState<Record<number, number | undefined>>({});
+  const [ordering, setOrdering] = useState<InternalOrderInitial | null>(null);
   const mode = picked ?? defaultMode(list);
   const qtys: Record<number, string> = {};
   for (const m of list) qtys[m.inventoryItemId] = typed[m.inventoryItemId] ?? defaultQty(m);
@@ -32,6 +35,14 @@ export function MaterialsDialog({ row, role, onClose, onDone }: { row: OrderRow;
   const showWarehouses = mode !== "reject" && list.some((m) => m.warehouses);
   const ready = check.data !== null && check.data !== undefined && !check.loading;
 
+  const wipHint = (m: CheckedMaterial) => {
+    const w = wipShortage(m);
+    if (!w) return null;
+    if (w.recipeId === null) return <p class="prd-muted">{t("prd.ord.m.wipNoRecipe")}</p>;
+    if (!canCreateInternalOrder(role)) return <p class="prd-muted">{t("prd.ord.m.wipAsk")}</p>;
+    return <Button size="sm" variant="secondary" onClick={() => setOrdering({ recipeId: w.recipeId!, qty: w.qty, unit: m.unit, notes: t("prd.ord.m.wipNote", { no: row.orderNumber }) })}>{t("prd.ord.m.wipAction")}</Button>;
+  };
+
   const send = async () => {
     const ok = await act.run(async () => {
       await api.patch<unknown>(`/production-workflow/${row.id}/warehouse-action`, decisionBody({ mode, comment, list, qtys, sources: sourcesOf(mode, list, qtys, chosen) }));
@@ -39,6 +50,8 @@ export function MaterialsDialog({ row, role, onClose, onDone }: { row: OrderRow;
     }, t("prd.ord.m.done"));
     if (ok) await onDone();
   };
+  // W7-3: اقتراح «اطلب إنتاج وسيط». الحوار الداخلي بيحل محل حوار الخامات وبيرجع له (الحالة محفوظة).
+  if (ordering) return <InternalOrderDialog initial={ordering} onClose={() => setOrdering(null)} onDone={() => setOrdering(null)} />;
   const problemText = problem.code === null ? undefined : t(`prd.ord.m.err.${problem.code}` as CopyKey, { names: problem.names.join(t("prd.ord.m.sep")) });
 
   return (
@@ -76,7 +89,7 @@ export function MaterialsDialog({ row, role, onClose, onDone }: { row: OrderRow;
                       <th scope="row">{m.materialName}</th>
                       <td>{formatNumber(Number(m.requestedQty))} {m.unit}</td>
                       <td>{formatNumber(Number(m.availableQty))} {m.unit}</td>
-                      <td>{m.sufficient ? <StatusPill tone="success">{t("prd.ord.m.ok")}</StatusPill> : <StatusPill tone="danger">{t("prd.ord.m.short", { n: formatNumber(shortageOf(m)), unit: m.unit })}</StatusPill>}</td>
+                      <td>{m.sufficient ? <StatusPill tone="success">{t("prd.ord.m.ok")}</StatusPill> : <><StatusPill tone="danger">{t("prd.ord.m.short", { n: formatNumber(shortageOf(m)), unit: m.unit })}</StatusPill>{wipHint(m)}</>}</td>
                       {showWarehouses ? (
                         <td>
                           {m.warehouses?.length ? (

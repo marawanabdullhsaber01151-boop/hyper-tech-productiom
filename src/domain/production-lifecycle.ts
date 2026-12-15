@@ -135,6 +135,53 @@ export function assertCanonicalProductionTransition(
   }
 }
 
+/**
+ * الانتقالات المسموحة من المسار العام /transition (درس L4): هي اللي من غير أي أثر على المخزون أو الجودة.
+ * اللي ليه أثر (اعتماد المواد، الجودة، الاكتمال، التسليم) بيعدّي بس من مساراته المخصصة اللي بتعمل الأثر في نفس المعاملة.
+ */
+export const GENERIC_TRANSITION_TARGETS = ["held", "rework", "corrected", "closed", "in_production"] as const;
+const GENERIC_RESUME_FROM = ["held", "rework", "corrected", "partially_completed"] as const;
+
+export function genericTransitionAllowed(from: string, to: string): boolean {
+  if (!canTransitionCanonicalProduction(from, to)) return false;
+  if (!(GENERIC_TRANSITION_TARGETS as readonly string[]).includes(to)) return false;
+  if (to === "in_production") return (GENERIC_RESUME_FROM as readonly string[]).includes(from);
+  return true;
+}
+
+/** المسار المخصص لكل هدف ليه أثر (للرسالة بس). */
+export const DEDICATED_ENDPOINT_HINT: Readonly<Record<string, string>> = {
+  awaiting_operations_claim: "إنشاء الأمر",
+  claimed: "استلام مدير التشغيل للأمر (operations-claim)",
+  materials_requested: "طلب المواد (materials-check)",
+  materials_approved: "قرار المخزن على المواد (warehouse-action)",
+  materials_partial: "قرار المخزن على المواد (warehouse-action)",
+  materials_rejected: "قرار المخزن على المواد (warehouse-action)",
+  quality_check: "مرحلة الإنتاج (advance-stage)",
+  completed: "قرار الجودة (quality-done)",
+  partially_completed: "الإنجاز الجزئي (partial-completion)",
+  delivery_pending_customer: "تسليم الأمر (deliver)",
+  delivery_pending_warehouse: "تسليم الأمر (deliver)",
+  delivered_customer: "تأكيد التسليم (confirm-delivery)",
+  delivered_warehouse: "تأكيد التسليم (confirm-delivery)",
+  cancelled: "إلغاء الأمر (cancel)",
+};
+
+export function assertGenericTransitionAllowed(from: string, to: string): void {
+  if (!genericTransitionAllowed(from, to)) {
+    const hint = DEDICATED_ENDPOINT_HINT[to];
+    const canonical = canTransitionCanonicalProduction(from, to);
+    throw Object.assign(
+      new Error(
+        canonical && hint
+          ? `الانتقال ${from} → ${to} بيعمل أثر على المخزون أو الجودة، فبيتم من: ${hint}`
+          : `الانتقال ${from} → ${to} غير مسموح من المسار العام`,
+      ),
+      { status: 409, code: "USE_DEDICATED_ENDPOINT" },
+    );
+  }
+}
+
 export function stableSnapshotJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) {

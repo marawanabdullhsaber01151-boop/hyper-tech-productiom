@@ -15,6 +15,8 @@ export interface CheckedMaterial {
   /** W3: مخازن الخامات اللي فيها رصيد (في نطاق المستخدم) والمقترح. اختياري لتوافق السيرفر القديم. */
   warehouses?: SourceOption[];
   suggestedWarehouseId?: number | null;
+  /** W7-3: لو الخامة منتج وسيط: وصفته الفعّالة (null = مفيش وصفة). غايب/null لو مش وسيط. */
+  wip?: { recipeId: number | null; recipeName: string | null } | null;
 }
 export interface SourceOption { warehouseId: number; name: string; isDefault: boolean; qty: string }
 export type MaterialsMode = "approve" | "partial" | "reject";
@@ -90,3 +92,10 @@ export function decisionBody(input: { mode: MaterialsMode; comment: string; list
   }
   return { action: input.mode, comment, ...(sources && input.mode === "approve" ? { sources } : {}) };
 }
+
+/** الكمية المقترحة لأمر إنتاج الوسيط: النقص نفسه (المطلوب - المتاح)، بأقصى 3 خانات عشرية من غير أصفار زيادة. */
+export const wipOrderQty = (m: CheckedMaterial): string => String(Number(shortageOf(m).toFixed(3)));
+
+/** نقص خامة وسيطة: زرار الاقتراح بيظهر بس لو فيه نقص والخامة وسيط. وصفتها null يعني مفيش وصفة فنقول كده. */
+export const wipShortage = (m: CheckedMaterial): { recipeId: number | null; qty: string } | null =>
+  !m.sufficient && m.wip && shortageOf(m) > 0 ? { recipeId: m.wip.recipeId, qty: wipOrderQty(m) } : null;

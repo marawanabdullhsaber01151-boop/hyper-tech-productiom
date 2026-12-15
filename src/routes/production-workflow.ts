@@ -10,6 +10,7 @@
  */
 
 import { ACCESS } from "../lib/accessRegistry";
+import { routingForRecipe } from "../lib/routingResolve";
 import { QUALITY_DECIDE_ROLES, checkQualityDone } from "../lib/productionQualityCore";
 import { z } from "zod";
 import { Router, Request, Response, NextFunction } from "express";
@@ -50,7 +51,8 @@ import { SOURCE_MESSAGES, pickSource, suggestSource, visibleCandidates } from ".
 import { rawCandidates } from "../lib/productionSources";
 import { warehouseScopeOf } from "../lib/warehouseScope";
 import { inScope } from "../lib/warehouseAccess";
-import { wipInventoryItemForRecipe } from "../lib/wipItems";
+import { wipInventoryItemForRecipe, wipSuggestionsFor } from "../lib/wipItems";
+import { isCustomerCancelled, lateCancelDeliveryViolation, lateCancelStockNote } from "../lib/cancellation";
 import { ORDER_CREATE_ROLES, WIP_ITEM_TYPE, WIP_ORDER_CREATE_ROLES, checkInternalOrder, checkOrderCreate, customerSellableItemType, deliveryTypeAllowed } from "../lib/orderIntakeCore";
 import {
   buildProductionOrderSnapshot,
@@ -536,6 +538,7 @@ router.post(
         res.status(400).json({ error: { code: "RECIPE_NOT_WIP", message: "الأمر الداخلي للمنتجات الوسيطة (تحت التشغيل) بس. منتج العميل بيتعمل له أمر من طلب العميل." } });
         return;
       }
+      const routingForOrder = await routingForRecipe(recipe.id);
       const order = await db.transaction(async (tx) => {
         // صنف المخزون بفئة «وسيط» لازم يكون موجود قبل الإنتاج عشان الناتج يدخل مخزن تحت التشغيل
         await wipInventoryItemForRecipe(tx, recipe.id);
@@ -549,6 +552,7 @@ router.post(
           priority: data.priority,
           customerRequirement: { internal: "wip" },
           bom: recipe,
+          routing: routingForOrder,
         });
         const [inserted] = await tx
           .insert(productionWorkflowOrdersTable)
@@ -705,6 +709,7 @@ router.post(
         return;
       }
 
+      const routingForOrder = await routingForRecipe(recipe.id);
       // ✅ إنشاء الرقم + الصف في transaction واحدة مع advisory lock
       const order = await db.transaction(async (tx) => {
         const orderNumber = await generateWorkflowOrderNumber(tx);
@@ -724,6 +729,7 @@ router.post(
             orderDetails: data.orderDetails ?? null,
           },
           bom: recipe,
+          routing: routingForOrder,
         });
         const [inserted] = await tx
           .insert(productionWorkflowOrdersTable)
@@ -1100,10 +1106,13 @@ router.get(
       // W3: لكل خامة المخازن اللي فيها رصيد (في نطاق المستخدم) والمخزن المقترح (الافتراضي أولًا).
       const scope = await warehouseScopeOf(user.role, user.userId);
       const cands = await rawCandidates(materials.map((m) => m.inventoryItemId));
+      // W7-3: لو الخامة منتج وسيط (فئة «وسيط») بنرجّع وصفته عشان الشاشة تقترح «اطلب إنتاج وسيط» عند النقص.
+      const wipSuggestions = await wipSuggestionsFor(db, materials.map((m) => m.inventoryItemId));
       const withWarehouses = materials.map((m) => {
         const visible = visibleCandidates(cands.get(m.inventoryItemId) ?? [], scope);
         return {
           ...m,
+          wip: wipSuggestions.get(m.inventoryItemId) ?? null,
           warehouses: visible.map((w) => ({ warehouseId: w.warehouseId, name: w.name, isDefault: w.isDefault, qty: w.qty })),
           suggestedWarehouseId: suggestSource(m.requestedQty, visible),
         };
@@ -2053,6 +2062,12 @@ router.patch(
 // لصاحب القرار الفعلي (الاتش آر أو مدير المخازن) عشان يأكّد الاستلام هو نفسه.
 // الحالة النهائية delivered_* والتأثير الفعلي على المخزون بيحصلوا بس عند التأكيد
 // (endpoint /confirm-delivery تحت)، مش هنا.
+const LATE_CANCEL_DELIVERY_MESSAGES = {
+  WAREHOUSE_ONLY: "الأمر ده ملغي من العميل، فالناتج بيتسلّم للمخزن بس",
+  STOCK_IN_REQUIRED: "الأمر ده ملغي من العميل، لازم الناتج يتسجّل في المخزون (فعّل الإضافة للمخزون)",
+  ITEM_REQUIRED: "اختار صنف المخزون اللي الناتج هيتسجّل عليه",
+} as const;
+
 router.patch(
   "/production-workflow/:id/deliver",
   requireAuth,
@@ -2091,6 +2106,11 @@ router.patch(
         res.status(409).json({ error: { code: "INTERNAL_ORDER_WAREHOUSE_ONLY", message: "الأمر الداخلي لمنتج وسيط بيتسلّم للمخزن بس" } });
         return;
       }
+      const lateViolation = lateCancelDeliveryViolation(existing, data);
+      if (lateViolation) {
+        res.status(409).json({ error: { code: `CUSTOMER_CANCELLED_${lateViolation}`, message: LATE_CANCEL_DELIVERY_MESSAGES[lateViolation] } });
+        return;
+      }
       const newStatus =
         data.deliveryType === "customer" ?
           "delivery_pending_customer"
@@ -2105,6 +2125,11 @@ router.patch(
           throw Object.assign(new Error("تم بدء التسليم من جلسة أخرى"), {
             status: 409,
           });
+        }
+        // الإلغاء ممكن يحصل بين الفحص الأول والقفل: نعيد الفحص على الصف المقفول.
+        const lockedViolation = lateCancelDeliveryViolation(locked, data);
+        if (lockedViolation) {
+          throw Object.assign(new Error(LATE_CANCEL_DELIVERY_MESSAGES[lockedViolation]), { status: 409, code: `CUSTOMER_CANCELLED_${lockedViolation}` });
         }
         // الأمر الداخلي لمنتج وسيط: الناتج دايمًا بيدخل مخزن تحت التشغيل (صنف المخزون من وصفته)، مش بقرار يدوي ممكن يتنسي
         const internalItemId = locked.orderKind === "internal_wip" ? await wipInventoryItemForRecipe(tx, locked.bomRecipeId) : null;
@@ -2305,7 +2330,7 @@ router.patch(
             qty: locked.qty,
             referenceType: "production",
             referenceId: id,
-            notes: `إضافة من أمر إنتاج ${locked.orderNumber} (تأكيد استلام المخزن)`,
+            notes: isCustomerCancelled(locked) ? lateCancelStockNote(locked) : `إضافة من أمر إنتاج ${locked.orderNumber} (تأكيد استلام المخزن)`,
           });
         }
         const [up] = await tx

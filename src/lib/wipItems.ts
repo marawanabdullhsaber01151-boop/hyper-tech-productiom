@@ -1,7 +1,7 @@
 /** @format */
 // صنف مخزون المنتج الوسيط: كل منتج وسيط في البيانات الأساسية له صنف مخزون واحد بفئة «وسيط» (بيحدد مخزن تحت التشغيل).
 // بيتعمل تلقائي أول ما الوسيط ياخد وصفة أو أمر إنتاج، فمفيش خطوة يدوية بتتنسي، وناتج الأمر الداخلي بيدخل المخزن لوحده.
-import { eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { bomRecipesTable, foundationItemsTable, inventoryItemsTable } from "../db/schema";
 import { WIP_INVENTORY_CATEGORY, WIP_ITEM_TYPE } from "./wipCore";
 
@@ -58,4 +58,34 @@ export async function wipInventoryItemForRecipe(tx: Tx, bomRecipeId: number | nu
   const [r] = await tx.select({ foundationItemId: bomRecipesTable.foundationItemId }).from(bomRecipesTable).where(eq(bomRecipesTable.id, bomRecipeId)).limit(1);
   if (!r?.foundationItemId) throw Object.assign(new Error("وصفة المنتج الوسيط مش مربوطة بصنف في البيانات الأساسية"), { status: 409, code: "RECIPE_UNLINKED" });
   return ensureWipInventoryItem(tx, r.foundationItemId);
+}
+
+export type WipSuggestion = { recipeId: number | null; recipeName: string | null };
+
+/**
+ * اقتراح «اطلب إنتاج وسيط»: لكل صنف مخزون فئته «وسيط» (من أصناف الخامات المطلوبة) أحدث وصفة فعّالة لمنتجه الوسيط.
+ * الصنف اللي مالوش وصفة بيرجع recipeId=null (الشاشة بتقول «اعمل له وصفة»). الأصناف التانية مابترجعش خالص.
+ */
+export async function wipSuggestionsFor(tx: Tx, inventoryItemIds: ReadonlyArray<number>): Promise<Map<number, WipSuggestion>> {
+  const out = new Map<number, WipSuggestion>();
+  const ids = [...new Set(inventoryItemIds)];
+  if (!ids.length) return out;
+  const items: Array<{ id: number; foundationItemId: number | null }> = await tx
+    .select({ id: inventoryItemsTable.id, foundationItemId: inventoryItemsTable.foundationItemId })
+    .from(inventoryItemsTable)
+    .where(and(inArray(inventoryItemsTable.id, ids), eq(inventoryItemsTable.category, WIP_INVENTORY_CATEGORY)));
+  if (!items.length) return out;
+  const foundationIds = items.map((i) => i.foundationItemId).filter((x): x is number => typeof x === "number");
+  const recipes: Array<{ id: number; foundationItemId: number | null; productName: string }> = foundationIds.length
+    ? await tx
+        .select({ id: bomRecipesTable.id, foundationItemId: bomRecipesTable.foundationItemId, productName: bomRecipesTable.productName })
+        .from(bomRecipesTable)
+        .where(and(inArray(bomRecipesTable.foundationItemId, foundationIds), eq(bomRecipesTable.isActive, true)))
+        .orderBy(desc(bomRecipesTable.id))
+    : [];
+  for (const it of items) {
+    const r = it.foundationItemId === null ? undefined : recipes.find((x) => x.foundationItemId === it.foundationItemId);
+    out.set(it.id, { recipeId: r?.id ?? null, recipeName: r?.productName ?? null });
+  }
+  return out;
 }

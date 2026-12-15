@@ -6,3 +6,6 @@ export interface PortalNotice {
 
 /** عدد إشعارات السلامة اللي لسه محتاجة إقرار. */
 export const pendingNotices = (items: readonly Pick<PortalNotice, "state">[]): number => items.filter((n) => n.state !== "acknowledged").length;
+
+/** فاصلة عربية بالـescape (مفيش حروف عربية ثابتة في ts/tsx). */
+export const joinList = (xs: readonly string[]): string => xs.join("\u060C ");

@@ -43,10 +43,10 @@ export function assertCancellable(workflowStatus: string): void {
 /**
  * Plan 02 — company-level cancel. The company owner (or anyone granted
  * orders.cancel_company) may cancel an order in ANY stage that is not already
- * finished. Cancelling after the early stages is a "late cancel": the order is
- * cancelled and the stage is recorded in `cancel_stage`, and staff are told
- * (`order.cancelled_late`). What a late cancel does to stock or money is
- * deliberately NOT decided here; it is a separate policy to be added later.
+ * finished. Cancelling after the early stages is a "late cancel". Policy (ADR 0066,
+ * decided by the owner 2026-12-15): production CONTINUES, the finished output goes to the
+ * warehouse as free finished stock (with the order/customer details), the invoice is
+ * cancelled by a reversal record. The order status is NOT set to `cancelled`.
  */
 export const FINISHED_WORKFLOW_STATUSES = new Set([
   "cancelled",
@@ -54,6 +54,10 @@ export const FINISHED_WORKFLOW_STATUSES = new Set([
   "closed",
   "shipped",
   "delivered",
+  "delivery_pending_customer",
+  "delivery_pending_warehouse",
+  "delivered_customer",
+  "delivered_warehouse",
 ]);
 
 export const WORKFLOW_STAGE_ORDER = [
@@ -98,4 +102,32 @@ export function decideCompanyCancel(
     }
   }
   return { allowed: true, late: !isCancellableStatus(workflowStatus) };
+}
+
+/** إلغاء متأخر: الإنتاج بيكمل. الحالة الأصلية بتفضل زي ما هي، والعلامة customer_cancelled_at هي اللي بتفرّق. */
+export function isCustomerCancelled(order: { customerCancelledAt?: Date | string | null }): boolean {
+  return Boolean(order.customerCancelledAt);
+}
+
+/** ناتج أمر ملغي من العميل بيتسلّم للمخزن بس ومع إدخال للمخزون إجباري. بيرجّع سبب الرفض أو null. */
+export function lateCancelDeliveryViolation(
+  order: { customerCancelledAt?: Date | string | null },
+  input: { deliveryType: string; addToInventory?: boolean | null; inventoryItemId?: number | null },
+): "WAREHOUSE_ONLY" | "STOCK_IN_REQUIRED" | "ITEM_REQUIRED" | null {
+  if (!isCustomerCancelled(order)) return null;
+  if (input.deliveryType !== "warehouse") return "WAREHOUSE_ONLY";
+  if (!input.addToInventory) return "STOCK_IN_REQUIRED";
+  if (!input.inventoryItemId) return "ITEM_REQUIRED";
+  return null;
+}
+
+/** وصف ثابت بيتكتب على حركة المخزون عشان تفاصيل الأمر الملغي تفضل متتبّعة. */
+export function lateCancelStockNote(o: { orderNumber: string; customerName?: string | null; productName: string; qty: string | number; customerCancelStage?: string | null; customerCancelReason?: string | null }): string {
+  const parts = [
+    `ناتج أمر ${o.orderNumber} ملغي من العميل${o.customerName ? ` (${o.customerName})` : ""}`,
+    `${o.productName} × ${o.qty}`,
+    o.customerCancelStage ? `اتلغى وهو في مرحلة ${o.customerCancelStage}` : null,
+    o.customerCancelReason ? `السبب: ${o.customerCancelReason}` : null,
+  ];
+  return parts.filter(Boolean).join(" — ");
 }

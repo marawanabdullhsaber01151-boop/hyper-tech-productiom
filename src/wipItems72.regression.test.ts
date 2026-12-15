@@ -28,3 +28,17 @@ describe("W7-2: بيانات الوسيط", () => {
     expect(src("src/db/schema/foundation.ts")).toMatch(/"min_stock"/);
   });
 });
+
+describe("W7-3: اقتراح إنتاج الوسيط عند النقص", () => {
+  const wf = src("src/routes/production-workflow.ts");
+  const lib = src("src/lib/wipItems.ts");
+  it("فحص الخامات بيرجّع وصفة الوسيط لكل خامة", () => {
+    expect(wf).toMatch(/wipSuggestionsFor\(db, materials\.map/);
+    expect(wf).toMatch(/wip: wipSuggestions\.get\(m\.inventoryItemId\) \?\? null/);
+  });
+  it("الاقتراح من أصناف فئتها وسيط ووصفة فعّالة بس، والأحدث أولًا", () => {
+    expect(lib).toMatch(/eq\(inventoryItemsTable\.category, WIP_INVENTORY_CATEGORY\)/);
+    expect(lib).toMatch(/eq\(bomRecipesTable\.isActive, true\)/);
+    expect(lib).toMatch(/orderBy\(desc\(bomRecipesTable\.id\)\)/);
+  });
+});

@@ -10,17 +10,19 @@ import { ORDER_PRIORITIES, cairoToday, internalOrderError } from "./orderRules";
 interface Recipe { id: number; productName: string; productCode: string | null }
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
+export interface InternalOrderInitial { recipeId: number; qty: string; unit: string; notes?: string }
+
 /** أمر إنتاج داخلي لمنتج وسيط (تحت التشغيل): من غير عميل، وبيتسلّم للمخزن بس. وصفات الوسيط بس بتظهر هنا. */
-export function InternalOrderDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void | Promise<void> }) {
+export function InternalOrderDialog({ onClose, onDone, initial }: { onClose: () => void; onDone: () => void | Promise<void>; initial?: InternalOrderInitial }) {
   const act = useAct();
   const recipes = useQuery((signal) => api.get<Recipe[]>("/production-workflow/recipes?kind=wip", { signal }), []);
   const list = Array.isArray(recipes.data) ? recipes.data : [];
-  const [recipeId, setRecipe] = useState("");
-  const [qty, setQty] = useState("");
-  const [unit, setUnit] = useState(() => t("prd.ord.n.unitDefault"));
+  const [recipeId, setRecipe] = useState(initial ? String(initial.recipeId) : "");
+  const [qty, setQty] = useState(initial?.qty ?? "");
+  const [unit, setUnit] = useState(() => initial?.unit || t("prd.ord.n.unitDefault"));
   const [neededBy, setNeededBy] = useState("");
   const [priority, setPriority] = useState("normal");
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(initial?.notes ?? "");
   const err = internalOrderError({ recipeId, qty, neededBy });
   const save = async () => {
     const ok = await act.run(async () => {

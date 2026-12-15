@@ -8,6 +8,7 @@
  * بالحالة الأولى "awaiting_operations_claim" عشان كل سطر يعدّي من بوابة
  * مدير التشغيل الذرية قبل ما يبدأ مسار الإنتاج.
  */
+import { loadRecipeRoutings } from "../lib/routingResolve";
 import { recipeSellableToCustomer } from "../lib/recipeVisibility";
 import { Router, Request, Response, NextFunction } from "express";
 import { addActivationEvent } from "../lib/activationEvents";
@@ -78,7 +79,9 @@ import {
   assertCancellable,
   decideCompanyCancel,
   isCancellableStatus,
+  isCustomerCancelled,
 } from "../lib/cancellation";
+import { cancelInvoiceForSalesOrder, type InvoiceCancelOutcome } from "../lib/invoiceCancellation";
 import { writePortalAudit } from "../lib/portalAudit";
 import { eligibility as feedbackEligibility, memberMayRate } from "../lib/feedbackCore";
 import { feedbackOf } from "../lib/orderFeedback";
@@ -2073,13 +2076,15 @@ router.get(
           feedback: feedbackByBatch.get(b.batchRef) ?? null,
           canRate:
             !feedbackByBatch.has(b.batchRef) &&
-            feedbackEligibility(b.items.map((i) => i.workflowStatus)) === "ok" &&
+            feedbackEligibility(b.items.map((i) => (i.customerCancelledAt ? "cancelled" : i.workflowStatus))) === "ok" &&
             memberMayRate({ canViewCompany: auth.can("orders.view_company"), canViewOwn: auth.can("orders.view_own"), memberId: auth.memberId, submitters: b.items.map((i) => i.submittedByMemberId ?? null) }),
           overallStatus: computeBatchRollupStatus({
-            itemStatuses: b.items.map((i) => i.workflowStatus),
+            itemStatuses: b.items.map((i) => (i.customerCancelledAt ? "cancelled" : i.workflowStatus)),
             hasReview: reviewByBatch.has(b.batchRef),
           }),
-          items: b.items.map((item) => {
+          items: b.items.map((raw) => {
+            // العميل بيشوف الصنف الملغي منه "ملغي" حتى لو الإنتاج لسه ماشي عندنا.
+            const item = raw.customerCancelledAt ? { ...raw, workflowStatus: "cancelled", notes: raw.customerCancelReason ?? raw.notes } : raw;
             const review = reviewByBatch.get(b.batchRef);
             const rejection =
               item.workflowStatus === "cancelled" ?
@@ -2607,6 +2612,7 @@ router.post(
             .from(priceAgreementsTable)
             .where(and(eq(priceAgreementsTable.portalCustomerId, customer.id), eq(priceAgreementsTable.status, "active")));
 
+      const routingByRecipe = await loadRecipeRoutings(canonicalItems.map((i) => i.bomRecipeId), todayCairo(new Date()));
       const createdOrders = await db.transaction(async (tx: Transaction) => {
         const results = [];
         let runningValue = 0;
@@ -2679,6 +2685,7 @@ router.post(
               piecesPerCarton: cartonAtOrder.get(item.bomRecipeId)?.piecesPerCarton ?? null,
               paymentTerms,
               bomRecipeId: item.bomRecipeId,
+              routingSnapshot: routingByRecipe.get(item.bomRecipeId) ?? null,
               customerName:
                 customer.companyName ?
                   `${customer.fullName} — ${customer.companyName}`
@@ -2804,7 +2811,7 @@ router.post(
       const settings = await createSettingsResolver({ companyId: customerId, memberId: auth.memberId });
       const maxStatus = settings.get<string | null>("orders.cancel.company_max_status");
 
-      const { updated, late, stage } = await db.transaction(async (tx: Transaction) => {
+      const { updated, late, stage, invoiceOutcome } = await db.transaction(async (tx: Transaction) => {
         const [order] = await tx
           .select()
           .from(productionWorkflowOrdersTable)
@@ -2813,6 +2820,10 @@ router.post(
         // Another company's order is indistinguishable from a missing one.
         if (!order || order.portalCustomerId !== customerId) {
           throw Object.assign(new Error("الصنف غير موجود"), { status: 404 });
+        }
+        // إلغاء متأخر اتسجّل قبل كده: الحالة لسه بتتحرك مع الإنتاج، فلازم نمنع التكرار صراحة.
+        if (isCustomerCancelled(order)) {
+          throw Object.assign(new Error("الصنف ده اتلغى قبل كده"), { status: 409 });
         }
         const isMine = order.submittedByMemberId === auth.memberId;
         let late = false;
@@ -2840,21 +2851,41 @@ router.post(
           .where(eq(portalUsersTable.id, auth.userId))
           .limit(1);
 
-        const [result] = await tx
-          .update(productionWorkflowOrdersTable)
-          .set({
-            workflowStatus: "cancelled",
-            cancelledById: customerId,
-            cancelledByName: actor?.fullName ?? null,
-            cancelledByRole: "customer",
-            cancelledByMemberId: auth.memberId,
-            cancelStage: order.workflowStatus,
-            cancelReason: data.reason ?? null,
-            cancelledAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .where(eq(productionWorkflowOrdersTable.id, id))
-          .returning();
+        // ADR 0066: إلغاء متأخر = الإنتاج بيكمل (الحالة ما بتتغيّرش)، والإلغاء بيتسجّل كعلامة. الإلغاء المبكر زي ما هو (حالة cancelled).
+        const cancelledAt = new Date();
+        const [result] = late
+          ? await tx
+              .update(productionWorkflowOrdersTable)
+              .set({
+                customerCancelledAt: cancelledAt,
+                customerCancelStage: order.workflowStatus,
+                customerCancelReason: data.reason ?? null,
+                customerCancelledByMemberId: auth.memberId,
+                updatedAt: cancelledAt,
+              })
+              .where(eq(productionWorkflowOrdersTable.id, id))
+              .returning()
+          : await tx
+              .update(productionWorkflowOrdersTable)
+              .set({
+                workflowStatus: "cancelled",
+                cancelledById: customerId,
+                cancelledByName: actor?.fullName ?? null,
+                cancelledByRole: "customer",
+                cancelledByMemberId: auth.memberId,
+                cancelStage: order.workflowStatus,
+                cancelReason: data.reason ?? null,
+                cancelledAt,
+                updatedAt: cancelledAt,
+              })
+              .where(eq(productionWorkflowOrdersTable.id, id))
+              .returning();
+        const invoiceOutcome: InvoiceCancelOutcome = await cancelInvoiceForSalesOrder(tx, order.salesOrderId, {
+          source: late ? "customer_late_cancel" : "customer_cancel",
+          productionOrderId: id,
+          reason: data.reason ?? null,
+          actorName: actor?.fullName ?? null,
+        });
         await writePortalAudit(tx, {
           companyId: customerId,
           actorMemberId: auth.memberId,
@@ -2863,17 +2894,17 @@ router.post(
           targetType: "order",
           targetId: id,
           before: { status: order.workflowStatus },
-          after: { by: isMine ? "submitter" : "company", stage: order.workflowStatus },
+          after: { by: isMine ? "submitter" : "company", stage: order.workflowStatus, productionContinues: late, invoice: invoiceOutcome },
           ip: req.ip,
           userAgent: req.get("user-agent"),
         });
-        return { updated: result, late, stage: order.workflowStatus };
+        return { updated: result, late, stage: order.workflowStatus, invoiceOutcome };
       });
 
       await notifyRole("hr", {
         type: late ? "order.cancelled_late" : "portal_order_cancelled_by_customer",
         title: late ? "العميل ألغى صنفًا بعد بداية التنفيذ" : "العميل ألغى صنفًا من طلبه",
-        body: `${updated.customerName || "عميل البوابة"} ألغى "${updated.productName}" (${updated.orderNumber})${late ? ` وهو في مرحلة ${stage}. راجع الأثر على الإنتاج والمخزون.` : "."}`,
+        body: `${updated.customerName || "عميل البوابة"} ألغى "${updated.productName}" (${updated.orderNumber})${late ? ` وهو في مرحلة ${stage}. الإنتاج هيكمل والناتج هيدخل المخزن حر (مش لعميل).` : "."}${invoiceOutcome === "cancelled" ? " الفاتورة اتلغت." : ""}`,
         referenceType: "production_workflow",
         referenceId: updated.id,
       });
@@ -2882,14 +2913,14 @@ router.post(
           await notifyRole(role, {
             type: "order.cancelled_late",
             title: "إلغاء متأخر لطلب بوابة",
-            body: `${updated.orderNumber} ألغاه العميل وهو في مرحلة ${stage}. محتاج قرار إدارة.`,
+            body: `${updated.orderNumber} ألغاه العميل وهو في مرحلة ${stage}. الإنتاج بيكمل، وعند التسليم اختار المخزن وصنف المخزون عشان الناتج يتسجّل.${invoiceOutcome === "partial" ? " الفاتورة فيها أسطر شغالة تانية: محتاجة إشعار دائن بالسطر ده." : ""}`,
             referenceType: "production_workflow",
             referenceId: updated.id,
           });
         }
       }
 
-      res.json({ message: "تم إلغاء الصنف", order: updated, lateCancel: late });
+      res.json({ message: "تم إلغاء الصنف", order: updated, lateCancel: late, invoice: invoiceOutcome });
     } catch (err: any) {
       if (err?.status) {
         res.status(err.status).json({ error: { message: err.message } });

@@ -530,6 +530,170 @@ const DEFS: CheckDef[] = [
     },
   },
   {
+    id: "wip_category_mismatch",
+    group: "stock",
+    title: "منتج وسيط مربوط بصنف مخزون فئته مش «وسيط»",
+    run: async () => {
+      const r = await rows<{ name: string; category: string; qty: string }>(sql`
+        SELECT f.name, i.category, i.qty::text AS qty
+        FROM foundation_items f JOIN inventory_items i ON i.foundation_item_id = f.id
+        WHERE f.item_type = 'wip' AND i.category <> 'wip' ORDER BY f.name LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل المنتجات الوسيطة مربوطة بأصناف فئتها «وسيط»." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "منتج وسيط", two: "منتجين وسيطين", few: "منتجات وسيطة", many: "منتج وسيط" })} رصيده بيتحسب في مخزن غير «تحت التشغيل».`,
+        action: "صحّح فئة صنف المخزون لـ«وسيط» من شاشة المخزون (لو الرصيد صفر هيتصلح تلقائي عند أول أمر).",
+        count: r.length,
+        examples: r.map((x) => `${x.name}: الفئة ${x.category}، الرصيد ${x.qty}`),
+        href: "/v2/staff/stock",
+      };
+    },
+  },
+  {
+    id: "wip_order_kind_mismatch",
+    group: "stock",
+    title: "أمر إنتاج نوعه مش متطابق مع نوع منتجه (وسيط/تام)",
+    run: async () => {
+      const r = await rows<{ order_number: string; kind: string; item_type: string | null }>(sql`
+        SELECT o.order_number, o.order_kind AS kind, f.item_type
+        FROM production_workflow_orders o
+        LEFT JOIN bom_recipes r ON r.id = o.bom_recipe_id
+        LEFT JOIN foundation_items f ON f.id = r.foundation_item_id
+        WHERE o.workflow_status <> 'cancelled'
+          AND ((o.order_kind = 'internal_wip' AND f.item_type IS DISTINCT FROM 'wip')
+            OR (o.order_kind = 'customer' AND f.item_type = 'wip'))
+        ORDER BY o.id DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل أوامر الإنتاج نوعها متطابق مع نوع منتجها." };
+      return {
+        status: "bad",
+        message: `${countWord(r.length, { one: "أمر", two: "أمرين", few: "أوامر", many: "أمر" })} نوعه مش متطابق مع منتجه: وسيط داخلي على منتج تام، أو أمر عميل على منتج وسيط.`,
+        action: "الغي الأمر وأعد إنشاءه من التبويب الصحيح (إنتاج الوسيط للوسيط، أوامر الإنتاج للتام)، عشان ناتجه ما يدخلش مخزن غلط.",
+        count: r.length,
+        examples: r.map((x) => `${x.order_number}: ${x.kind === "internal_wip" ? "داخلي على منتج غير وسيط" : "عميل على منتج وسيط"}`),
+        href: "/v2/staff/production?tab=orders",
+      };
+    },
+  },
+  {
+    id: "cancelled_deduction_not_reversed",
+    group: "stock",
+    title: "أمر ملغي اتخصم له خامات ومتردّتش",
+    run: async () => {
+      const r = await rows<{ order_number: string; net: string }>(sql`
+        SELECT o.order_number,
+               SUM(CASE WHEN m.movement_type = 'out' THEN m.qty ELSE -m.qty END)::text AS net
+        FROM production_workflow_orders o
+        JOIN stock_movements m ON m.reference_type = 'production' AND m.reference_id = o.id
+        WHERE o.workflow_status = 'cancelled'
+        GROUP BY o.id, o.order_number
+        HAVING SUM(CASE WHEN m.movement_type = 'out' THEN m.qty ELSE -m.qty END) > 0
+        ORDER BY o.id DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل الأوامر الملغية خاماتها اترجعت أو ماتخصمتش." };
+      return {
+        status: "bad",
+        message: `${countWord(r.length, { one: "أمر ملغي", two: "أمرين ملغيين", few: "أوامر ملغية", many: "أمر ملغي" })} خاماته اتخصمت ومارجعتش للمخزن (يعني رصيد المخزن أقل من الحقيقي).`,
+        action: "راجع كل أمر: لو الخامة لسه موجودة فعليًا أضفها بتسوية، ولو اتستهلكت فعلًا سجّلها هالك.",
+        count: r.length,
+        examples: r.map((x) => `${x.order_number}: صافي المخصوم ${x.net}`),
+        href: "/v2/staff/production?tab=orders",
+      };
+    },
+  },
+  {
+    id: "delivered_without_stock_in",
+    group: "stock",
+    title: "أمر اتسلّم للمخزن من غير ما الناتج يدخل المخزون",
+    run: async () => {
+      const r = await rows<{ order_number: string }>(sql`
+        SELECT o.order_number
+        FROM production_workflow_orders o
+        WHERE o.workflow_status = 'delivered_warehouse'
+          AND o.pending_delivery_add_to_inventory = true
+          AND NOT EXISTS (
+            SELECT 1 FROM stock_movements m
+            WHERE m.reference_type = 'production' AND m.reference_id = o.id AND m.movement_type = 'in')
+        ORDER BY o.id DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل أمر اتسلّم للمخزن ناتجه دخل المخزون." };
+      return {
+        status: "bad",
+        message: `${countWord(r.length, { one: "أمر", two: "أمرين", few: "أوامر", many: "أمر" })} اتعلّم «مُسلَّم للمخزن» من غير حركة دخول للناتج.`,
+        action: "أضف الناتج للمخزون بحركة دخول يدوية مربوطة بالأمر، وبلّغ المسؤول عشان يتأكد إن التسليم اتأكد من مساره الرسمي.",
+        count: r.length,
+        examples: r.map((x) => x.order_number),
+        href: "/v2/staff/production?tab=orders",
+      };
+    },
+  },
+  {
+    id: "customer_cancelled_to_customer",
+    group: "stock",
+    title: "أمر ملغي من العميل اتسلّم لعميل بدل المخزن",
+    run: async () => {
+      const r = await rows<{ order_number: string }>(sql`
+        SELECT o.order_number FROM production_workflow_orders o
+        WHERE o.customer_cancelled_at IS NOT NULL
+          AND (o.delivery_type = 'customer' OR o.workflow_status IN ('delivery_pending_customer', 'delivered_customer'))
+        ORDER BY o.id DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل أمر ملغي من العميل ناتجه رايح للمخزن." };
+      return {
+        status: "bad",
+        message: `${countWord(r.length, { one: "أمر", two: "أمرين", few: "أوامر", many: "أمر" })} ملغي من العميل ومع كده متسلّم أو متجهّز للتسليم لعميل.`,
+        action: "الناتج المفروض يدخل المخزن حر. راجع الأمر وصحّح مسار التسليم.",
+        count: r.length,
+        examples: r.map((x) => x.order_number),
+        href: "/v2/staff/production?tab=orders",
+      };
+    },
+  },
+  {
+    id: "customer_cancelled_invoice_live",
+    group: "stock",
+    title: "فاتورة أمر بيع كل أسطره ملغية من العميل لسه شغالة",
+    run: async () => {
+      const r = await rows<{ invoice_number: string }>(sql`
+        SELECT i.invoice_number FROM sales_invoices i
+        WHERE NOT EXISTS (SELECT 1 FROM sales_invoice_cancellations c WHERE c.invoice_id = i.id)
+          AND EXISTS (SELECT 1 FROM production_workflow_orders o WHERE o.sales_order_id = i.order_id AND o.customer_cancelled_at IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM production_workflow_orders o WHERE o.sales_order_id = i.order_id AND o.workflow_status <> 'cancelled' AND o.customer_cancelled_at IS NULL)
+        ORDER BY i.id DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "مفيش فاتورة شغالة وكل أسطرها ملغية من العميل." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "فاتورة", two: "فاتورتين", few: "فواتير", many: "فاتورة" })} كل أسطرها ملغية من العميل ولسه مش متلغية.`,
+        action: "سجّل إلغاء الفاتورة (سجل عكسي) أو راجع إن الإلغاء اتسجّل صح.",
+        count: r.length,
+        examples: r.map((x) => x.invoice_number),
+        href: "/v2/staff/sales",
+      };
+    },
+  },
+  {
+    id: "produced_without_deduction",
+    group: "stock",
+    title: "أمر دخل الإنتاج من غير أي خصم خامات",
+    run: async () => {
+      const r = await rows<{ order_number: string }>(sql`
+        SELECT o.order_number
+        FROM production_workflow_orders o
+        WHERE o.workflow_status IN ('in_production','quality_check','partially_completed','completed','delivery_pending_customer','delivery_pending_warehouse','delivered_customer','delivered_warehouse')
+          AND o.bom_recipe_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM bom_recipe_items i WHERE i.recipe_id = o.bom_recipe_id)
+          AND NOT EXISTS (
+            SELECT 1 FROM stock_movements m
+            WHERE m.reference_type = 'production' AND m.reference_id = o.id AND m.movement_type = 'out')
+        ORDER BY o.id DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل أمر في الإنتاج أو بعده اتخصمت له خامات." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "أمر", two: "أمرين", few: "أوامر", many: "أمر" })} وصل مرحلة الإنتاج أو بعدها ومفيش ليه ولا خصم خامات (ممكن يكون اتعدّى اعتماد المواد).`,
+        action: "افتح كل أمر وراجع اعتماد المواد. لو الخامات اتصرفت فعلًا سجّل الصرف يدويًا.",
+        count: r.length,
+        examples: r.map((x) => x.order_number),
+        href: "/v2/staff/production?tab=orders",
+      };
+    },
+  },
+  {
     id: "over_reserved",
     group: "stock",
     title: "محجوز أكتر من الموجود",

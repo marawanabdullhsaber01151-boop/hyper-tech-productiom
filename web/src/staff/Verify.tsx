@@ -7,7 +7,7 @@ import { formatDate, formatMoney } from "../lib/format";
 import { VERIFY_STATES, type VerifyState } from "./invoiceCore";
 import "./Verify.css";
 
-interface Res { state: VerifyState; invoice?: { invoiceNumber: string; issueDate: string; total: string; taxAmount: string } }
+interface Res { state: VerifyState; invoice?: { invoiceNumber: string; issueDate: string; total: string; taxAmount: string; cancelled?: boolean } }
 const client = createApiClient();
 const TONE: Record<VerifyState, "success" | "danger" | "warn"> = { valid: "success", tampered: "danger", wrong_token: "warn", unknown: "warn", unverifiable: "warn" };
 
@@ -30,6 +30,7 @@ export function Verify() {
       {failed ? <InlineAlert tone="danger">{t("ei.v.err")}</InlineAlert> : null}
       {!res && !failed ? <Skeleton lines={3} /> : null}
       {state ? <InlineAlert tone={TONE[state]}>{t(`ei.v.${state}` as CopyKey)}</InlineAlert> : null}
+      {res?.state === "valid" && res.invoice?.cancelled ? <InlineAlert tone="danger">{t("ei.v.cancelled")}</InlineAlert> : null}
       {res?.state === "valid" && res.invoice ? (
         <dl class="ev-facts">
           <div><dt>{t("ei.v.number")}</dt><dd dir="ltr">{res.invoice.invoiceNumber}</dd></div>

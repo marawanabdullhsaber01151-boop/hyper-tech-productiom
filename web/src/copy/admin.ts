@@ -575,6 +575,7 @@ export const adminCopy = {
   "a.po.col.age": "من",
   "a.po.lines": "{n} صنف",
   "a.po.lateCancel": "إلغاء متأخر",
+  "a.po.customerCancelledContinues": "ملغي من العميل — الإنتاج مستمر والناتج للمخزن",
   "a.po.f.age.any": "أي مدة",
   "a.po.f.age.warn": "متأخر شوية",
   "a.po.f.age.late": "متأخر جدًا",

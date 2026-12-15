@@ -232,6 +232,11 @@ export const productionWorkflowOrdersTable = pgTable(
     cancelledByRole: text("cancelled_by_role"), // "customer" أو دور الموظف
     cancelReason: text("cancel_reason"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    // ADR 0066: إلغاء العميل بعد بداية التنفيذ = الإنتاج بيكمل (الحالة ما بتبقاش cancelled) والناتج بيدخل المخزن حر.
+    customerCancelledAt: timestamp("customer_cancelled_at", { withTimezone: true }),
+    customerCancelStage: text("customer_cancel_stage"),
+    customerCancelReason: text("customer_cancel_reason"),
+    customerCancelledByMemberId: integer("customer_cancelled_by_member_id"),
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

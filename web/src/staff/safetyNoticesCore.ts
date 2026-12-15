@@ -55,3 +55,6 @@ export function mergeNotices(first: readonly NoticeSummary[], extra: readonly No
 export const needsManualCalls = (d: Pick<NoticeDetail, "manual">): boolean => d.manual.length > 0;
 /** عملاء متأخرين في الإقرار (إشعار مُرسل بس). */
 export const overdueCount = (d: Pick<NoticeDetail, "recipients" | "status">): number => (d.status === "sent" ? d.recipients.filter((r) => r.state === "overdue").length : 0);
+
+/** فاصلة عربية بالـescape (مفيش حروف عربية ثابتة في ts/tsx). */
+export const joinList = (xs: readonly string[]): string => xs.join("\u060C ");

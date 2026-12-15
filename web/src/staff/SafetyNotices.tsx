@@ -9,7 +9,7 @@ import { t, type CopyKey } from "../copy";
 import { Button, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, StatusPill, Textarea, type Column } from "../design/components";
 import { formatDateTime } from "../lib/format";
 import {
-  KIND_TONE, NOTICE_KINDS, STATE_TONE, STATUS_TONE, mergeNotices, needsManualCalls, noticeFormError,
+  KIND_TONE, NOTICE_KINDS, STATE_TONE, STATUS_TONE, joinList, mergeNotices, needsManualCalls, noticeFormError,
   type ManualOrder, type NoticeDetail, type NoticeKind, type NoticePage, type NoticeSummary, type Preview, type RecipientRow,
 } from "./safetyNoticesCore";
 import { SAFETY_MANAGE_PAGE_ROLES } from "./staffRoles";
@@ -30,7 +30,7 @@ function PreviewView({ p }: { p: Preview }) {
       {p.companies.length ? (
         <div class="saf-section">
           <h3>{t("saf.pv.companies")}</h3>
-          <ul class="saf-list">{p.companies.map((c) => <li key={c.companyId}>{t("saf.pv.company", { name: c.company, orders: c.orderNumbers.join("، ") })}</li>)}</ul>
+          <ul class="saf-list">{p.companies.map((c) => <li key={c.companyId}>{t("saf.pv.company", { name: c.company, orders: joinList(c.orderNumbers) })}</li>)}</ul>
         </div>
       ) : null}
       {p.manual.length ? (
@@ -39,7 +39,7 @@ function PreviewView({ p }: { p: Preview }) {
           <ul class="saf-list">{p.manual.map((m) => <li key={m.orderNumber}>{manualLine(m)}</li>)}</ul>
         </div>
       ) : null}
-      {p.held.length ? <InlineAlert tone="warn">{t("saf.pv.held", { orders: p.held.join("، ") })}</InlineAlert> : null}
+      {p.held.length ? <InlineAlert tone="warn">{t("saf.pv.held", { orders: joinList(p.held) })}</InlineAlert> : null}
     </div>
   );
 }
@@ -132,7 +132,7 @@ function DetailDialog({ id, manage, onClose, onChanged }: { id: number; manage: 
   };
   const columns: Column<RecipientRow>[] = [
     { key: "company", header: t("saf.d.col.company"), mobile: "title", cell: (r) => <strong>{r.company}</strong> },
-    { key: "orders", header: t("saf.d.col.orders"), cell: (r) => r.orderNumbers.join("، ") },
+    { key: "orders", header: t("saf.d.col.orders"), cell: (r) => joinList(r.orderNumbers) },
     { key: "state", header: t("saf.d.col.state"), cell: (r) => <StatusPill tone={STATE_TONE[r.state]}>{t(`saf.state.${r.state}` as CopyKey)}</StatusPill> },
     { key: "due", header: t("saf.d.col.due"), cell: (r) => <time dateTime={r.ackDueAt}>{formatDateTime(r.ackDueAt)}</time> },
     {
@@ -155,7 +155,7 @@ function DetailDialog({ id, manage, onClose, onChanged }: { id: number; manage: 
             <h3>{d.title}</h3>
             <p class="saf-body">{d.body}</p>
             {d.actionRequired ? <><h3>{t("saf.d.action")}</h3><p class="saf-body">{d.actionRequired}</p></> : null}
-            {d.held.length ? <InlineAlert tone="warn">{t("saf.d.heldWarn", { orders: d.held.join("، ") })}</InlineAlert> : null}
+            {d.held.length ? <InlineAlert tone="warn">{t("saf.d.heldWarn", { orders: joinList(d.held) })}</InlineAlert> : null}
             {d.status !== "draft" && d.unnotified.length ? <InlineAlert tone="warn">{t("saf.d.unnotified", { n: String(d.unnotified.length) })}</InlineAlert> : null}
             {d.closedAt ? <p class="saf-muted">{t("saf.d.closedAt", { when: formatDateTime(d.closedAt), note: d.closeNote ?? "" })}</p> : null}
             {draft && live.data ? <PreviewView p={live.data} /> : null}

@@ -4,7 +4,7 @@ import { Button, Card, EmptyState, InlineAlert, StatusPill, useToast } from "../
 import { useMutation, useQuery } from "../../api/hooks";
 import { formatDateTime } from "../../lib/format";
 import { api } from "../api";
-import type { PortalNotice } from "../safetyCore";
+import { joinList, type PortalNotice } from "../safetyCore";
 import { ListSkeleton, LoadError } from "./shared";
 
 const TONE = { recall: "danger", safety: "warn", info: "info" } as const;
@@ -34,7 +34,7 @@ export function SafetyNotices() {
           </div>
           <p class="pt-saf__body">{n.body}</p>
           <p class="pt-muted">{t("p.saf.lot", { lot: n.lot })}</p>
-          <p class="pt-muted">{t("p.saf.orders", { orders: n.orderNumbers.join("، ") })}</p>
+          <p class="pt-muted">{t("p.saf.orders", { orders: joinList(n.orderNumbers) })}</p>
           {n.actionRequired ? <p class="pt-saf__action">{t("p.saf.action", { a: n.actionRequired })}</p> : null}
           {n.state === "acknowledged" && n.ackedAt ? (
             <p class="pt-muted">{n.ackedBy ? t("p.saf.ackedBy", { when: formatDateTime(n.ackedAt), who: n.ackedBy }) : t("p.saf.acked", { when: formatDateTime(n.ackedAt) })}</p>

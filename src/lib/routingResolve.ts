@@ -3,6 +3,7 @@
 import { inArray } from "drizzle-orm";
 import { bomRecipesTable, db, engineeringProductVersionsTable, engineeringProductsTable } from "../db";
 import { pickRoutingVersions } from "./capacityCentersCore";
+import { todayCairo } from "./operationsCapacityCore";
 
 /** وصفة من غير ربط بصنف أساسي، أو صنف من غير منتج هندسي معتمد = مش في الخريطة (والمنادي بيتعامل معاها كـ«من غير مسار»). */
 export async function loadRecipeRoutings(recipeIds: readonly number[], todayIso: string): Promise<Map<number, unknown>> {
@@ -25,4 +26,10 @@ export async function loadRecipeRoutings(recipeIds: readonly number[], todayIso:
     if (pid !== undefined && byProduct.has(pid)) out.set(r.id, byProduct.get(pid));
   }
   return out;
+}
+
+/** مسار وصفة واحدة (للقطة وقت إنشاء الأمر). null = مفيش مسار معتمد. بتتنده قبل فتح المعاملة (قراية بس). */
+export async function routingForRecipe(recipeId: number | null | undefined, todayIso: string = todayCairo(new Date())): Promise<unknown | null> {
+  if (!recipeId) return null;
+  return (await loadRecipeRoutings([recipeId], todayIso)).get(recipeId) ?? null;
 }

@@ -1,0 +1,118 @@
+{
+  "version": 2,
+  "lessons": [
+    {
+      "id": "L1",
+      "title": "قيد CHECK في قاعدة البيانات مابيتكشفش بالاختبارات الشكلية",
+      "rule": "أي نوع/قيمة جديدة بتتكتب في عمود عليه CHECK لازم تتقارن بنص القيد نفسه في الهجرة، والمصدر الحقيقي للتأكد فحص الصحة على قاعدة حقيقية",
+      "test": "src/internalWipOrders.regression.test.ts",
+      "ref": "migration 0056 canonical_source_type; ADR 0062",
+      "severity": "high",
+      "date": "2026-12-07",
+      "guards": [
+        "canonicalSourceType",
+        "direct_workflow"
+      ]
+    },
+    {
+      "id": "L2",
+      "title": "ممنوع حروف عربية في ts/tsx",
+      "rule": "النصوص العربية في web/src/copy فقط، وعلامات الترقيم العربية بالـunicode escape",
+      "test": "web/src/safetyJoin.test.ts",
+      "ref": "lint-web",
+      "severity": "medium",
+      "date": "2026-12-08",
+      "guards": [
+        "joinList"
+      ]
+    },
+    {
+      "id": "L3",
+      "title": "ملفين بنفس الاسم بفرق حروف بيكسروا ويندوز",
+      "rule": "ممنوع ملفين في نفس المجلد اسمهم بيختلف في حالة الحروف بس",
+      "test": "src/filenameCase.test.ts",
+      "ref": "PageHelp/pageHelp incident w8-w9",
+      "severity": "medium",
+      "date": "2026-12-05",
+      "guards": [
+        "toLowerCase"
+      ]
+    },
+    {
+      "id": "L4",
+      "title": "مسار عام لتغيير الحالة بيعدّي انتقالات ليها أثر مخزون",
+      "rule": "أي مسار انتقال عام لازم قائمة بيضاء للأهداف اللي من غير أثر، وباقي الانتقالات من مساراتها المخصصة بس",
+      "test": "src/domain/genericTransition.test.ts",
+      "ref": "audit 01a P0; Swiss-cheese model (Reason, 1990)",
+      "severity": "critical",
+      "date": "2026-12-14",
+      "guards": [
+        "GENERIC_TRANSITION_TARGETS",
+        "genericTransitionAllowed"
+      ]
+    },
+    {
+      "id": "L5",
+      "title": "حقل لقطة (snapshot) مابيتكتبش فعلًا",
+      "rule": "كل حقل لقطة لازم اختبار إنه بيتكتب في كل مكان بيتنشأ فيه الصف، والاستثناءات مسجلة صراحة",
+      "test": "src/lifecycleT3.regression.test.ts",
+      "ref": "audit 03 #6",
+      "severity": "high",
+      "date": "2026-12-14",
+      "guards": [
+        "routingForOrder",
+        "routingByRecipe"
+      ]
+    },
+    {
+      "id": "L6",
+      "title": "اختبار واجهة بيفشل بالسباق مع الحالة المشغولة",
+      "rule": "الانتظار بـfindBy/waitFor مش getBy بعد أي تفاعل غير متزامن",
+      "test": "web/src/portal/safetyNotices.test.tsx",
+      "ref": "package w29",
+      "severity": "low",
+      "date": "2026-12-08",
+      "guards": [
+        "findByText"
+      ]
+    },
+    {
+      "id": "L7",
+      "title": "إصلاح ثغرة في كاتب واحد وسيب الكتّاب التانيين",
+      "rule": "أي كاتب مباشر لعمود الحالة (workflow_status) لازم يكون في قائمة معروفة؛ كاتب جديد يفشل الاختبار لحد ما يتراجع ويتضاف عن قصد",
+      "test": "src/statusWriters.regression.test.ts",
+      "ref": "audit 01a: portal reject + generic transition; Reason 1990 (Swiss cheese)",
+      "severity": "critical",
+      "date": "2026-12-15",
+      "guards": [
+        "STATUS_WRITERS"
+      ]
+    },
+    {
+      "id": "L8",
+      "title": "عملية جماعية بتلغي من غير فحص الحالة ولا رجوع المخزون",
+      "rule": "أي إلغاء/تغيير جماعي لازم يفحص الحالة لكل صف (assertCancellable) ويحط شرط الحالة في الـUPDATE نفسه",
+      "test": "src/statusWriters.regression.test.ts",
+      "ref": "portal-orders reject",
+      "severity": "critical",
+      "date": "2026-12-15",
+      "guards": [
+        "CANCELLABLE_WORKFLOW_STATUSES"
+      ]
+    },
+    {
+      "id": "L9",
+      "title": "سياسة مكتوبة في الكلام والكود بيعمل عكسها (الإلغاء المتأخر كان بيوقّف الإنتاج)",
+      "rule": "أي قرار سياسة من المالك يتحوّل لاختبار يثبته على المعالج نفسه: الإلغاء المتأخر مايكتبش حالة نهائية، والناتج للمخزن، والفاتورة بسجل عكسي",
+      "test": "src/lateCancel.regression.test.ts",
+      "ref": "ADR 0066; قرار المالك 2026-12-15",
+      "severity": "high",
+      "date": "2026-12-15",
+      "guards": [
+        "customerCancelledAt: cancelledAt",
+        "cancelInvoiceForSalesOrder",
+        "customer_cancelled_invoice_live"
+      ]
+    }
+  ]
+}

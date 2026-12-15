@@ -356,6 +356,9 @@ export interface OrdLine {
   cancelledAt: string | null;
   cancelledByName: string | null;
   cancelStage: string | null;
+  customerCancelledAt?: string | null;
+  customerCancelStage?: string | null;
+  customerCancelReason?: string | null;
   claimedAt: string | null;
   claimedByName: string | null;
   canCancel: boolean;

@@ -10,7 +10,7 @@
  *  - في الحالتين، يقدر يكتب رد يشوفه العميل في صفحة "طلباتي"
  */
 import { Router, Request, Response, NextFunction } from "express";
-import { eq, and, sql, desc, isNotNull } from "drizzle-orm";
+import { eq, and, sql, desc, isNotNull, inArray } from "drizzle-orm";
 import { db } from "../db";
 import {
   productionWorkflowOrdersTable,
@@ -29,7 +29,7 @@ import { notifyRole, notifyRoles } from "../lib/notifications";
 import { notifyPortalCustomer } from "../lib/portalNotifications";
 import { sendCustomerAlert } from "../lib/otpDelivery";
 import { logger } from "../lib/logger";
-import { assertCancellable } from "../lib/cancellation";
+import { assertCancellable, CANCELLABLE_WORKFLOW_STATUSES } from "../lib/cancellation";
 import { writeAuditEvent } from "../lib/governance";
 import { claimOperationsLine } from "../lib/operations-claim";
 import { createApprovalRequest } from "../lib/approvals";
@@ -580,6 +580,11 @@ router.post(
           });
         }
 
+        // T3/L8: الرفض الجماعي مابيعكسش خصم المخزون، فمايلغيش غير الأصناف اللي لسه قبل الإنتاج.
+        // أي صنف دخل مرحلة المواد المعتمدة أو بعدها يتلغى من مساره المخصص (اللي بيرجّع المخزون).
+        for (const o of orders) {
+          if (o.workflowStatus !== "cancelled") assertCancellable(o.workflowStatus);
+        }
         await tx
           .update(productionWorkflowOrdersTable)
           .set({ workflowStatus: "cancelled" })
@@ -587,6 +592,7 @@ router.post(
             and(
               eq(productionWorkflowOrdersTable.salesOrderRef, batchRef),
               isNotNull(productionWorkflowOrdersTable.portalCustomerId),
+              inArray(productionWorkflowOrdersTable.workflowStatus, [...CANCELLABLE_WORKFLOW_STATUSES]),
             ),
           );
 

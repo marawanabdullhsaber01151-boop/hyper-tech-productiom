@@ -34,14 +34,16 @@ export interface InvoiceRow extends InvoiceData {
   sealKeyId: string;
   issuedByName: string;
   issuedAt: string;
+  /** ADR 0066: لو الفاتورة اتلغت (سجل عكسي ثابت). الفاتورة نفسها وختمها ما بيتغيروش. */
+  cancelledAt: string | null;
 }
 
 const SELECT = sql`
   select i.id, i.invoice_number as "invoiceNumber", i.order_id as "orderId", i.order_number as "orderNumber", i.contact_id as "contactId",
          i.customer_name as "customerName", i.issue_date::text as "issueDate", i.subtotal::text as subtotal, i.tax_rate::text as "taxRate",
          i.tax_amount::text as "taxAmount", i.total::text as total, i.lines, i.seal, i.seal_key_id as "sealKeyId",
-         i.issued_by_name as "issuedByName", i.issued_at::text as "issuedAt"
-  from sales_invoices i`;
+         i.issued_by_name as "issuedByName", i.issued_at::text as "issuedAt", c.cancelled_at::text as "cancelledAt"
+  from sales_invoices i left join sales_invoice_cancellations c on c.invoice_id = i.id`;
 
 /** المفتاح من البيئة. بيرمي 503 برسالة واضحة لو مش متضبط أو ضعيف (الإصدار ممنوع من غيره). */
 export function requireSealKey(env: Record<string, string | undefined> = process.env): string {
@@ -128,13 +130,13 @@ export async function listInvoices(exec: Exec, opts: { q?: string; limit: number
 }
 
 /** التحقق العام: من الرقم والتوكن اللي في الـQR. بيرجّع حكم + بيانات محدودة (من غير اسم العميل ولا الأصناف). */
-export async function verifyPublic(exec: Exec, invoiceNumber: string, token: string, key: string | null): Promise<{ state: VerifyState; invoice?: { invoiceNumber: string; issueDate: string; total: string; taxAmount: string } }> {
+export async function verifyPublic(exec: Exec, invoiceNumber: string, token: string, key: string | null): Promise<{ state: VerifyState; invoice?: { invoiceNumber: string; issueDate: string; total: string; taxAmount: string; cancelled: boolean } }> {
   const res = (await exec.execute(sql`${SELECT} where i.invoice_number = ${invoiceNumber}`)) as { rows: Array<Record<string, unknown>> };
   const row = res.rows[0] ? rowOf(res.rows[0]) : null;
   const recomputed = row && key ? sealOf(row, key) : null;
   const state = verifyVerdict({ found: !!row, storedSeal: row?.seal, token, recomputed });
   return state === "valid" && row
-    ? { state, invoice: { invoiceNumber: row.invoiceNumber, issueDate: row.issueDate, total: row.total, taxAmount: row.taxAmount } }
+    ? { state, invoice: { invoiceNumber: row.invoiceNumber, issueDate: row.issueDate, total: row.total, taxAmount: row.taxAmount, cancelled: !!row.cancelledAt } }
     : { state };
 }
 

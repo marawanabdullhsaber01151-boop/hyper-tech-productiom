@@ -19,6 +19,7 @@ import { notifyRole, notifyUser, notifyRoles } from "../lib/notifications";
 import { wipInventoryItemForRecipe } from "../lib/wipItems";
 import { generateInternalOrderNumber, generateWorkflowOrderNumber } from "./production-workflow";
 import { writeAuditEvent } from "../lib/governance";
+import { routingForRecipe } from "../lib/routingResolve";
 import {
   buildProductionOrderSnapshot,
   hashProductionSnapshot,
@@ -446,6 +447,7 @@ router.patch(
           : existing.status;
       }
 
+      const routingForRequest = await routingForRecipe(existing.bomRecipeId);
       const result = await db.transaction(async (tx) => {
         const [locked] = await tx
           .select()
@@ -508,6 +510,7 @@ router.patch(
             requestNumber: locked.requestNumber,
             reason: locked.reason ?? null,
           },
+          routing: routingForRequest,
         });
         // W6: طلب إنتاج لوصفة منتج وسيط = أمر داخلي (مابيتسلّمش للعميل)
         const kindRow = locked.bomRecipeId

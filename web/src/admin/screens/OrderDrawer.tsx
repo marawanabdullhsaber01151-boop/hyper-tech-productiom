@@ -95,6 +95,7 @@ export function OrderDrawer({ batchRef, onClose, onChanged }: { batchRef: string
                 <div class="ad-pillrow">
                   <StatusPill tone={l.stage === "cancelled" ? "neutral" : "info"}>{t(`a.po.stage.${l.stage}` as CopyKey)}</StatusPill>
                   {l.cancelStage ? <StatusPill tone="warn">{t("a.po.lateCancel")}</StatusPill> : null}
+                  {l.customerCancelledAt ? <StatusPill tone="warn">{t("a.po.customerCancelledContinues")}</StatusPill> : null}
                 </div>
                 {l.cancelReason ? <span class="ad-muted">{t("a.po.d.reason", { reason: l.cancelReason })}</span> : null}
                 {l.canClaim || l.canCancel ? (
