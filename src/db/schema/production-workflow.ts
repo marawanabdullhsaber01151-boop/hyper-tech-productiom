@@ -104,6 +104,8 @@ export const productionWorkflowOrdersTable = pgTable(
     bomRecipeId: integer("bom_recipe_id").references(() => bomRecipesTable.id),
     productName: text("product_name").notNull(),
     qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
+    // ADR 0068: طول المنتج بالمتر (يدخل في معادلة الخامات)؛ null = الوصفة غير معتمدة على الطول
+    lengthM: numeric("length_m", { precision: 8, scale: 3 }),
     unit: text("unit").notNull().default("وحدة"),
     // 42ب: عدد القطع في الكرتونة وقت الطلب (NULL = مفيش كرتونة صالحة). الكمية نفسها دايمًا بالقطع.
     piecesPerCarton: integer("pieces_per_carton"),
@@ -252,6 +254,12 @@ export const productionWorkflowOrdersTable = pgTable(
 export const createWorkflowOrderSchema = z.object({
   productName: z.string().optional(), // ✅ يُتجاهل — الاسم دايمًا مُشتق من الوصفة نفسها
   qty: z.string().min(1, "الكمية مطلوبة"),
+  lengthM: z
+    .string()
+    .regex(/^\d{1,5}(\.\d{1,3})?$/, "الطول لازم يكون رقم موجب")
+    .refine((v) => Number(v) > 0 && Number(v) <= 1000, "الطول لازم يكون بين صفر و1000 متر")
+    .optional()
+    .nullable(),
   unit: z.string().default("وحدة"),
   bomRecipeId: z.number({ required_error: "لازم تختار منتج له وصفة تصنيع" }),
   salesOrderId: z.number().optional().nullable(),
@@ -269,6 +277,12 @@ export const createWorkflowOrderSchema = z.object({
 /** W6: أمر إنتاج داخلي لمنتج وسيط: من غير عميل ولا أمر بيع. */
 export const createInternalOrderSchema = z.object({
   qty: z.string().min(1, "الكمية مطلوبة"),
+  lengthM: z
+    .string()
+    .regex(/^\d{1,5}(\.\d{1,3})?$/, "الطول لازم يكون رقم موجب")
+    .refine((v) => Number(v) > 0 && Number(v) <= 1000, "الطول لازم يكون بين صفر و1000 متر")
+    .optional()
+    .nullable(),
   unit: z.string().default("وحدة"),
   bomRecipeId: z.number({ required_error: "لازم تختار منتج وسيط له وصفة تصنيع" }),
   priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),

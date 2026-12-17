@@ -20,13 +20,14 @@ export function InternalOrderDialog({ onClose, onDone, initial }: { onClose: () 
   const [recipeId, setRecipe] = useState(initial ? String(initial.recipeId) : "");
   const [qty, setQty] = useState(initial?.qty ?? "");
   const [unit, setUnit] = useState(() => initial?.unit || t("prd.ord.n.unitDefault"));
+  const [lengthM, setLengthM] = useState("");
   const [neededBy, setNeededBy] = useState("");
   const [priority, setPriority] = useState("normal");
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const err = internalOrderError({ recipeId, qty, neededBy });
   const save = async () => {
     const ok = await act.run(async () => {
-      await api.post<unknown>("/production-workflow/internal", { bomRecipeId: Number(recipeId), qty: qty.trim(), unit: unit.trim() || t("prd.ord.n.unitDefault"), neededBy, priority, notes: notes.trim() || undefined });
+      await api.post<unknown>("/production-workflow/internal", { bomRecipeId: Number(recipeId), qty: qty.trim(), lengthM: lengthM.trim() || undefined, unit: unit.trim() || t("prd.ord.n.unitDefault"), neededBy, priority, notes: notes.trim() || undefined });
       return true;
     }, t("prd.wip.done"));
     if (ok) await onDone();
@@ -42,6 +43,7 @@ export function InternalOrderDialog({ onClose, onDone, initial }: { onClose: () 
         </Field>
         <Field label={t("prd.ord.n.qty")} required error={qty && err === "qty" ? t("prd.ord.n.qtyBad") : undefined}><Input inputMode="decimal" value={qty} onInput={(e) => setQty(val(e))} /></Field>
         <Field label={t("prd.ord.n.unit")}><Input value={unit} onInput={(e) => setUnit(val(e))} /></Field>
+        <Field label={t("prd.ord.n.length")} hint={t("prd.ord.n.lengthHint")}><Input inputMode="decimal" value={lengthM} onInput={(e) => setLengthM(val(e))} /></Field>
         <Field label={t("prd.wip.due")} required error={err === "datePast" ? t("prd.wip.datePast") : undefined}><Input type="date" min={cairoToday()} value={neededBy} onInput={(e) => setNeededBy(val(e))} /></Field>
         <Field label={t("prd.ord.n.priority")}><Select value={priority} options={ORDER_PRIORITIES.map((p) => ({ value: p, label: t(`prd.prio.${p}` as CopyKey) }))} onChange={(e) => setPriority(val(e))} /></Field>
         <Field label={t("prd.wip.notes")}><Textarea rows={2} maxLength={1000} value={notes} onInput={(e) => setNotes(val(e))} /></Field>

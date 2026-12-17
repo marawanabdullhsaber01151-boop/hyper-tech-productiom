@@ -378,6 +378,7 @@ function NewOrderDialog({ initial, known, onClose, onDone }: { initial?: OrderRo
   const [recipeId, setRecipe] = useState(initial?.bomRecipeId ? String(initial.bomRecipeId) : "");
   const [qty, setQty] = useState(initial ? String(Number(initial.qty)) : "");
   const [unit, setUnit] = useState(() => initial?.unit || t("prd.ord.n.unitDefault"));
+  const [lengthM, setLengthM] = useState("");
   const [customer, setCustomer] = useState(initial?.customerName ?? "");
   const [phone, setPhone] = useState(initial?.customerPhone ?? "");
   const [email, setEmail] = useState(initial?.customerEmail ?? "");
@@ -400,7 +401,7 @@ function NewOrderDialog({ initial, known, onClose, onDone }: { initial?: OrderRo
     const recipe = recipeList.find((r) => String(r.id) === recipeId);
     if (!recipe) return;
     const ok = await act.run(async () => {
-      await api.post<unknown>("/production-workflow", { bomRecipeId: recipe.id, productName: recipe.productName, qty: qty.trim(), unit: unit.trim() || t("prd.ord.n.unitDefault"), customerName: customer.trim(), customerPhone: phone.trim() || undefined, customerEmail: email.trim() || undefined, orderSource: "direct", orderDetails: details.trim() || undefined, priority, neededBy });
+      await api.post<unknown>("/production-workflow", { bomRecipeId: recipe.id, productName: recipe.productName, qty: qty.trim(), lengthM: lengthM.trim() || undefined, unit: unit.trim() || t("prd.ord.n.unitDefault"), customerName: customer.trim(), customerPhone: phone.trim() || undefined, customerEmail: email.trim() || undefined, orderSource: "direct", orderDetails: details.trim() || undefined, priority, neededBy });
       return true;
     }, t("prd.ord.n.done"));
     if (ok) { try { localStorage.setItem(LAST_CUSTOMER_KEY, customer.trim()); } catch { /* التخزين اختياري */ } await onDone(); }
@@ -416,6 +417,7 @@ function NewOrderDialog({ initial, known, onClose, onDone }: { initial?: OrderRo
         </Field>
         <Field label={t("prd.ord.n.qty")} required error={qty && err === "qty" ? t("prd.ord.n.qtyBad") : undefined}><Input inputMode="decimal" value={qty} onInput={(e) => setQty(val(e))} /></Field>
         <Field label={t("prd.ord.n.unit")}><Input value={unit} onInput={(e) => setUnit(val(e))} /></Field>
+        <Field label={t("prd.ord.n.length")} hint={t("prd.ord.n.lengthHint")}><Input inputMode="decimal" value={lengthM} onInput={(e) => setLengthM(val(e))} /></Field>
         <Field label={t("prd.ord.n.customer")} required hint={last && !customer ? t("prd.ord.n.lastCustomer", { name: last }) : undefined}>
           <Input list="prd-known-customers" value={customer} onInput={(e) => pickCustomer(val(e))} />
         </Field>

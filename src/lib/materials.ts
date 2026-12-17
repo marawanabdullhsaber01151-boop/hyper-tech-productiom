@@ -7,6 +7,8 @@ import {
   bomRecipesTable,
 } from "../db";
 import { eq } from "drizzle-orm";
+import { lineNeed, LENGTH_REQUIRED_MESSAGE, recipeNeedsLength } from "./bomExplosionCore";
+export { LENGTH_REQUIRED_MESSAGE, recipeNeedsLength };
 
 /**
  * ✅ تطبيع آمن فقط: تجاهل الفراغات الزائدة واختلاف حالة الأحرف — من غير أي "فهم ذكي" للكلمات
@@ -102,6 +104,7 @@ export type RequiredMaterial = {
 export async function computeRequiredMaterialsForOrder(
   bomRecipeId: number,
   orderQty: number,
+  lengthM?: number | null,
 ): Promise<RequiredMaterial[]> {
   const [recipe] = await db
     .select()
@@ -123,7 +126,16 @@ export async function computeRequiredMaterialsForOrder(
     .filter((i) => i.inventoryItemId !== null)
     .map((i) => {
       const inv = invById.get(i.inventoryItemId!);
-      const requestedQty = Number(i.qty) * scale;
+      // ADR 0068: الصافي = (qty + لكل متر × الطول) × المعامل، والمسحوب = الصافي ÷ (1 − هالك%)
+      const requestedQty = lineNeed(
+        {
+          qty: Number(i.qty),
+          qtyPerMeter: i.qtyPerMeter === null ? null : Number(i.qtyPerMeter),
+          scrapPct: Number(i.scrapPct ?? 0),
+        },
+        scale,
+        lengthM ?? null,
+      ).gross;
       const availableQty = inv ? Number(inv.qty) : 0;
       return {
         inventoryItemId: i.inventoryItemId!,
@@ -134,4 +146,17 @@ export async function computeRequiredMaterialsForOrder(
         sufficient: availableQty >= requestedQty,
       };
     });
+}
+
+/** يرجّع رسالة خطأ لو الوصفة محتاجة طول والأمر من غير طول، وإلا null. */
+export async function lengthRequirementError(
+  bomRecipeId: number,
+  lengthM: string | number | null | undefined,
+): Promise<string | null> {
+  if (lengthM !== null && lengthM !== undefined && Number(lengthM) > 0) return null;
+  const items = await db
+    .select({ qtyPerMeter: bomRecipeItemsTable.qtyPerMeter })
+    .from(bomRecipeItemsTable)
+    .where(eq(bomRecipeItemsTable.recipeId, bomRecipeId));
+  return recipeNeedsLength(items) ? LENGTH_REQUIRED_MESSAGE : null;
 }

@@ -113,6 +113,34 @@
         "cancelInvoiceForSalesOrder",
         "customer_cancelled_invoice_live"
       ]
+    },
+    {
+      "id": "L10",
+      "title": "قيد معماري (وسيط جوه وسيط ممنوع) كان بيمنع المصنع الحقيقي من وصف منتجه",
+      "rule": "القيود الاحتياطية المؤقتة تتبدّل بحارس يمنع الخطأ الفعلي (الدورة) مش الحالة المشروعة؛ وكل ميزة حسابية لها نواة نقية باختبارات وفحص صحة",
+      "test": "src/bomTree.regression.test.ts",
+      "ref": "ADR 0067; ADR 0063",
+      "severity": "medium",
+      "date": "2026-12-16",
+      "guards": [
+        "assertNoBomCycle",
+        "BOM_COST_ROLES",
+        "bom_cycle_detected"
+      ]
+    },
+    {
+      "id": "L11",
+      "title": "الطول والهالك كانوا بيتحسبوا في الشجرة بس وأوامر الإنتاج بتسحب كمية ثابتة",
+      "rule": "أي معادلة بتتعرض في شاشة لازم تتطبق بنفس النواة على المستند التنفيذي، وأي مدخل إنشاء مستند بيفرض شرط الطول من مكان واحد",
+      "test": "src/orderLength.regression.test.ts",
+      "ref": "ADR 0068; ADR 0067",
+      "severity": "high",
+      "date": "2026-12-17",
+      "guards": [
+        "lengthRequirementError",
+        "lineNeed",
+        "recipeNeedsLength"
+      ]
     }
   ]
 }

@@ -7,6 +7,7 @@ import { useQuery } from "../api/hooks";
 import { t, type CopyKey } from "../copy";
 import { Button, Checkbox, ConfirmDialog, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, Stat, StatusPill, Textarea, type Column } from "../design/components";
 import { Plus } from "../design/icons";
+import { RecipeTree } from "./RecipeTree";
 import { formatMoney, formatNumber } from "../lib/format";
 import {
   canEditRecipes, costSummary, filterRecipes, imageError, itemError, itemPayload, joinNames, moveImage, piastersToEgp, recipeError, recipePayload, recipeStats, secondaryIds, unlinkedItems,
@@ -100,6 +101,7 @@ function RecipeDetailPanel({ id, canEdit, lookups, onChanged, onGone }: { id: nu
   const itemColumns: Column<RecipeItemRow>[] = [
     { key: "name", header: t("rcp.i.col.name"), cell: (i) => <>{i.materialName}{i.isFeatured ? <> <StatusPill tone="info">{t("rcp.i.featured")}</StatusPill></> : null}</>, mobile: "title" },
     { key: "qty", header: t("rcp.i.col.qty"), cell: (i) => `${formatNumber(Number(i.qty))} ${i.unit}` },
+    { key: "scrap", header: t("rcp.i.col.scrap"), cell: (i) => (Number(i.scrapPct ?? 0) > 0 ? formatNumber(Number(i.scrapPct)) : "-"), mobile: "hide" },
     { key: "cost", header: t("rcp.i.col.cost"), cell: (i) => formatMoney(Number(i.unitCost)), mobile: "hide" },
     { key: "link", header: t("rcp.i.col.link"), cell: (i) => (i.linked ? <StatusPill tone="success">{t("rcp.linked")}</StatusPill> : <StatusPill tone="warn">{t("rcp.i.unlinked")}</StatusPill>) },
     ...(canEdit ? [{ key: "act", header: t("rcp.col.action"), cell: (i: RecipeItemRow) => <div class="eng-actions"><Button size="sm" variant="secondary" onClick={() => setEditing({ kind: "item", row: i })}>{t("common.edit")}</Button><Button size="sm" variant="ghost" onClick={() => setPending({ kind: "removeItem", row: i })}>{t("rcp.i.remove")}</Button></div> } satisfies Column<RecipeItemRow>] : []),
@@ -133,6 +135,8 @@ function RecipeDetailPanel({ id, canEdit, lookups, onChanged, onGone }: { id: nu
         {canEdit ? <Button size="sm" icon={Plus} onClick={() => setEditing({ kind: "item", row: null })}>{t("rcp.i.add")}</Button> : null}
       </div>
       <DataTable columns={itemColumns} rows={items} rowKey={(i) => i.id} caption={t("rcp.i.title")} empty={<EmptyState title={t("rcp.i.none")} compact />} />
+
+      <RecipeTree key={id} recipeId={id} />
 
       <ImagesPanel recipeId={id} images={images} canEdit={canEdit} act={act} onChanged={refresh} onRemove={(image) => setPending({ kind: "removeImage", image })} />
 
@@ -264,10 +268,12 @@ function ItemDialog({ recipeId, row, lookups, onClose, onDone }: { recipeId: num
     qty: row ? String(Number(row.qty)) : "",
     unit: row?.unit ?? "",
     unitCost: row && Number(row.unitCost) > 0 ? String(Number(row.unitCost)) : "",
+    scrapPct: row && Number(row.scrapPct ?? 0) > 0 ? String(Number(row.scrapPct)) : "",
+    qtyPerMeter: row?.qtyPerMeter ? String(Number(row.qtyPerMeter)) : "",
     isFeatured: row?.isFeatured ?? false,
     featuredImageData: row?.featuredImageData ?? (null as string | null),
   });
-  const set = (k: "materialName" | "qty" | "unit" | "unitCost") => (e: Event) => setF({ ...f, [k]: val(e) });
+  const set = (k: "materialName" | "qty" | "unit" | "unitCost" | "scrapPct" | "qtyPerMeter") => (e: Event) => setF({ ...f, [k]: val(e) });
   const err = itemError(f);
   const pickInventory = (e: Event) => {
     const id = val(e);
@@ -303,6 +309,8 @@ function ItemDialog({ recipeId, row, lookups, onClose, onDone }: { recipeId: num
         <Field label={t("rcp.i.f.qty")} required error={f.qty && err === "qty" ? t("rcp.i.err.qty") : undefined} hint={t("rcp.i.f.qtyHint")}><Input inputMode="decimal" value={f.qty} onInput={set("qty")} /></Field>
         <Field label={t("rcp.i.f.unit")} required error={f.unit.length > 20 ? t("rcp.i.err.unit") : undefined}><Input value={f.unit} maxLength={20} onInput={set("unit")} /></Field>
         <Field label={t("rcp.i.f.cost")} error={err === "unitCost" ? t("rcp.i.err.cost") : undefined}><Input inputMode="decimal" value={f.unitCost} onInput={set("unitCost")} /></Field>
+        <Field label={t("rcp.i.f.scrap")} hint={t("rcp.i.f.scrapHint")} error={err === "scrapPct" ? t("rcp.i.err.scrap") : undefined}><Input inputMode="decimal" value={f.scrapPct} onInput={set("scrapPct")} /></Field>
+        <Field label={t("rcp.i.f.perMeter")} hint={t("rcp.i.f.perMeterHint")} error={err === "qtyPerMeter" ? t("rcp.i.err.perMeter") : undefined}><Input inputMode="decimal" value={f.qtyPerMeter} onInput={set("qtyPerMeter")} /></Field>
         <Checkbox label={t("rcp.i.f.featured")} checked={f.isFeatured} onChange={(e) => setF({ ...f, isFeatured: chk(e) })} />
         {f.isFeatured ? (
           <div class="eng-stack">

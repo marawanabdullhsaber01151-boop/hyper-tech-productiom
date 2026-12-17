@@ -345,6 +345,8 @@ export const productionCopy = {
   "prd.ord.n.qty": "الكمية",
   "prd.ord.n.qtyBad": "اكتب كمية صحيحة أكبر من صفر.",
   "prd.ord.n.unit": "الوحدة",
+  "prd.ord.n.length": "الطول (متر)",
+  "prd.ord.n.lengthHint": "اختياري. مطلوب لو الوصفة فيها مكوّنات بالمتر (زي السلك).",
   "prd.ord.n.customer": "اسم العميل",
   "prd.ord.n.phone": "هاتف العميل",
   "prd.ord.n.due": "موعد التسليم",

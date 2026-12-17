@@ -22,3 +22,11 @@
 .rcp-img figcaption { font-size: var(--fs-xs); color: var(--c-text-3); }
 .rcp-img__empty { display: grid; place-items: center; aspect-ratio: 1; border: 1px dashed var(--c-border-1); border-radius: var(--r-sm); font-size: var(--fs-xs); color: var(--c-text-3); text-align: center; padding: var(--sp-2); }
 .rcp-thumb { max-width: 8rem; max-height: 8rem; border-radius: var(--r-sm); object-fit: cover; }
+
+/* شجرة المواد (ADR 0067) */
+.bom-tree { list-style: none; margin: 0; padding-inline-start: var(--sp-4); display: grid; gap: var(--sp-1); }
+.bom-tree--root { padding-inline-start: 0; }
+.bom-tree summary { cursor: pointer; }
+.bom-leaf { padding-inline-start: var(--sp-4); }
+.bom-node__qty { font-variant-numeric: tabular-nums; }
+.bom-node__cost { font-variant-numeric: tabular-nums; color: var(--c-text-muted, inherit); }

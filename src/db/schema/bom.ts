@@ -84,6 +84,9 @@ export const bomRecipeItemsTable = pgTable("bom_recipe_items", {
   // are internal costing data and must never leak to a customer response.
   isFeatured: boolean("is_featured").notNull().default(false),
   featuredImageData: text("featured_image_data"),
+  // ADR 0067: نسبة الهالك (0..90) وكمية إضافية لكل متر طول. الشجرة والتكلفة بيستخدموهم؛ أوامر الإنتاج لسه بـqty بس.
+  scrapPct: numeric("scrap_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+  qtyPerMeter: numeric("qty_per_meter", { precision: 12, scale: 3 }),
 });
 
 /** كمية موجبة بحد أقصى 3 خانات عشرية (زي عمود numeric(12,3)). نص عشان نتفادى أخطاء الفاصلة العائمة. */
@@ -92,6 +95,19 @@ export const bomQtyString = z
   .trim()
   .regex(/^\d{1,9}(\.\d{1,3})?$/, "الكمية لازم تكون رقم موجب بحد أقصى 3 أرقام بعد الفاصلة")
   .refine((v) => Number(v) > 0, "الكمية لازم تكون أكبر من صفر");
+
+/** نسبة هالك 0..90 بخانتين عشريتين. */
+export const bomScrapString = z
+  .string()
+  .trim()
+  .regex(/^\d{1,2}(\.\d{1,2})?$/, "نسبة الهالك رقم من 0 لـ90")
+  .refine((v) => Number(v) <= 90, "نسبة الهالك أقصاها 90");
+
+/** كمية لكل متر غير سالبة بحد أقصى 3 خانات عشرية. */
+export const bomPerMeterString = z
+  .string()
+  .trim()
+  .regex(/^\d{1,9}(\.\d{1,3})?$/, "الكمية لكل متر رقم موجب بحد أقصى 3 أرقام بعد الفاصلة");
 
 /** مبلغ غير سالب بحد أقصى خانتين عشريتين (زي numeric(12,2)). */
 export const bomMoneyString = z
@@ -122,6 +138,8 @@ export const insertBomRecipeItemSchema = z.object({
   qty: bomQtyString,
   unit: z.string().trim().min(1, "الوحدة مطلوبة").default("pcs"),
   unitCost: bomMoneyString.optional().default("0"),
+  scrapPct: bomScrapString.optional(),
+  qtyPerMeter: bomPerMeterString.optional().nullable(),
   // Phase 3: featured-on-portal flag + its optional image (base64 data URL,
   // same storage approach and 2MB cap as product images — see
   // src/db/schema/product-images.ts for why base64-in-Postgres).

@@ -35,6 +35,8 @@ export interface RecipeItemRow {
   isFeatured: boolean;
   featuredImageData: string | null;
   linked: boolean;
+  scrapPct?: string;
+  qtyPerMeter?: string | null;
 }
 
 export interface RecipeImage { id: number; role: "primary" | "secondary"; imageData: string; sortOrder: number }
@@ -129,14 +131,18 @@ export function recipePayload(f: RecipeForm, includeProduct: boolean) {
 
 /* ───────────── نموذج المكوّن ───────────── */
 
-export interface ItemForm { inventoryItemId: string; materialName: string; qty: string; unit: string; unitCost: string; isFeatured: boolean; featuredImageData: string | null }
-export type ItemFormError = "material" | "qty" | "unit" | "unitCost" | null;
+export interface ItemForm { inventoryItemId: string; materialName: string; qty: string; unit: string; unitCost: string; isFeatured: boolean; featuredImageData: string | null; scrapPct?: string; qtyPerMeter?: string }
+export type ItemFormError = "material" | "qty" | "unit" | "unitCost" | "scrapPct" | "qtyPerMeter" | null;
 
 export function itemError(f: ItemForm): ItemFormError {
   if (!f.inventoryItemId && !f.materialName.trim()) return "material";
   if (!isQty(normalizeNumber(f.qty))) return "qty";
   if (!f.unit.trim() || f.unit.trim().length > 20) return "unit";
   if (f.unitCost.trim() && !isMoney(normalizeNumber(f.unitCost))) return "unitCost";
+  const scrap = normalizeNumber(f.scrapPct ?? "");
+  if (scrap && !(/^\d{1,2}(\.\d{1,2})?$/.test(scrap) && Number(scrap) <= 90)) return "scrapPct";
+  const perM = normalizeNumber(f.qtyPerMeter ?? "");
+  if (perM && !/^\d{1,9}(\.\d{1,3})?$/.test(perM)) return "qtyPerMeter";
   return null;
 }
 
@@ -149,6 +155,8 @@ export function itemPayload(f: ItemForm) {
     unitCost: f.unitCost.trim() ? normalizeNumber(f.unitCost) : "0",
     isFeatured: f.isFeatured,
     featuredImageData: f.isFeatured ? f.featuredImageData : null,
+    scrapPct: normalizeNumber(f.scrapPct ?? "") || "0",
+    qtyPerMeter: normalizeNumber(f.qtyPerMeter ?? "") || null,
   };
 }
 

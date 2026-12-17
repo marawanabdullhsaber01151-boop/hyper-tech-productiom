@@ -14,6 +14,8 @@ import { RTV_STALE_DAYS } from "./supplierReturnCore";
 import { OPS_TRANSFER_STALE_DAYS } from "./productionSourceCore";
 import { COUNT_STALE_DAYS } from "./stockCountCore";
 import { drainOutbox } from "./outbox";
+import { loadBomGraph } from "./bomGraph";
+import { findCycle } from "./bomExplosionCore";
 import { configHint, suggestAction, summarizeDead, summarizeFailures, type DeadRow, type FailureRow } from "./deliveryDiagnosis";
 import { getChannelAdapter } from "./channels/registry";
 import { taskHealth } from "./humanTaskCore";
@@ -664,6 +666,43 @@ const DEFS: CheckDef[] = [
         count: r.length,
         examples: r.map((x) => x.invoice_number),
         href: "/v2/staff/sales",
+      };
+    },
+  },
+  {
+    id: "bom_cycle_detected",
+    group: "stock",
+    title: "دورة في قوائم المواد (وسيط بيدخل في نفسه)",
+    run: async () => {
+      const { graph, recipes } = await loadBomGraph();
+      const cycle = findCycle(graph);
+      if (!cycle) return { status: "ok", message: "مفيش دورة في قوائم المواد." };
+      return {
+        status: "bad",
+        message: "في دورة في قوائم المواد: وسيط بيستهلك نفسه مباشرة أو من خلال وسيط تاني.",
+        action: "شيل المكوّن اللي بيقفل الدورة من إحدى الوصفات دي.",
+        count: cycle.length - 1,
+        examples: cycle.slice(0, 5).map((id) => recipes.get(id)?.name ?? String(id)),
+        href: "/v2/staff/engineering",
+      };
+    },
+  },
+  {
+    id: "bom_wip_without_recipe",
+    group: "stock",
+    title: "مكوّن وسيط في وصفة وملوش وصفة تصنيع",
+    run: async () => {
+      const { recipes } = await loadBomGraph();
+      const names: string[] = [];
+      for (const r of recipes.values()) for (const l of r.lines) if (l.isWip && l.childRecipeId === null) names.push(`${r.name} ← ${l.name}`);
+      if (!names.length) return { status: "ok", message: "كل مكوّن وسيط ليه وصفة." };
+      return {
+        status: "warn",
+        message: `${names.length} مكوّن وسيط مالوش وصفة، فالشجرة مش هتنزل تحته لحد الخام وتكلفته ناقصة.`,
+        action: "اعمل وصفة للمنتج الوسيط ده من شاشة الوصفات.",
+        count: names.length,
+        examples: names.slice(0, 5),
+        href: "/v2/staff/engineering",
       };
     },
   },

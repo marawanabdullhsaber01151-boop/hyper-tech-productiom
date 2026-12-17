@@ -43,7 +43,7 @@ import { notifyPortalCustomer } from "../lib/portalNotifications";
 import { sendCustomerAlert } from "../lib/otpDelivery";
 import { logger } from "../lib/logger";
 import { applyStockMovement } from "../lib/stock";
-import { computeRequiredMaterialsForOrder } from "../lib/materials";
+import { computeRequiredMaterialsForOrder, lengthRequirementError } from "../lib/materials";
 import { PERMISSIONS } from "../lib/permissions";
 import { assertProductionTransition } from "../domain/production-status";
 import { checkMaterialsDecision } from "../lib/warehouseDecisionCore";
@@ -538,6 +538,12 @@ router.post(
         res.status(400).json({ error: { code: "RECIPE_NOT_WIP", message: "الأمر الداخلي للمنتجات الوسيطة (تحت التشغيل) بس. منتج العميل بيتعمل له أمر من طلب العميل." } });
         return;
       }
+      // ADR 0068: وصفة فيها مكوّن بالمتر (زي السلك) = الطول إجباري على الأمر
+      const lengthErr = await lengthRequirementError(recipe.id, data.lengthM);
+      if (lengthErr) {
+        res.status(400).json({ error: { code: "LENGTH_REQUIRED", message: lengthErr } });
+        return;
+      }
       const routingForOrder = await routingForRecipe(recipe.id);
       const order = await db.transaction(async (tx) => {
         // صنف المخزون بفئة «وسيط» لازم يكون موجود قبل الإنتاج عشان الناتج يدخل مخزن تحت التشغيل
@@ -574,6 +580,7 @@ router.post(
             snapshotHash: hashProductionSnapshot(snapshot),
             productName: recipe.productName,
             qty: data.qty,
+            lengthM: data.lengthM ?? null,
             unit: data.unit,
             bomRecipeId: recipe.id,
             customerName: "إنتاج داخلي (تحت التشغيل)",
@@ -709,6 +716,12 @@ router.post(
         return;
       }
 
+      // ADR 0068: وصفة فيها مكوّن بالمتر (زي السلك) = الطول إجباري على الأمر
+      const lengthErr = await lengthRequirementError(recipe.id, data.lengthM);
+      if (lengthErr) {
+        res.status(400).json({ error: { code: "LENGTH_REQUIRED", message: lengthErr } });
+        return;
+      }
       const routingForOrder = await routingForRecipe(recipe.id);
       // ✅ إنشاء الرقم + الصف في transaction واحدة مع advisory lock
       const order = await db.transaction(async (tx) => {
@@ -749,6 +762,7 @@ router.post(
             snapshotHash: hashProductionSnapshot(snapshot),
             productName: recipe.productName,
             qty: data.qty,
+            lengthM: data.lengthM ?? null,
             unit: data.unit,
             bomRecipeId: data.bomRecipeId,
             salesOrderId: data.salesOrderId ?? null,
@@ -969,6 +983,7 @@ router.patch(
       const requiredMaterials = await computeRequiredMaterialsForOrder(
         existing.bomRecipeId,
         Number(existing.qty),
+        existing.lengthM === null || existing.lengthM === undefined ? null : Number(existing.lengthM),
       );
 
       const updated = await db.transaction(async (tx) => {
@@ -1101,6 +1116,7 @@ router.get(
       const materials = await computeRequiredMaterialsForOrder(
         existing.bomRecipeId,
         Number(existing.qty),
+        existing.lengthM === null || existing.lengthM === undefined ? null : Number(existing.lengthM),
       );
       const allSufficient = materials.every((m) => m.sufficient);
       // W3: لكل خامة المخازن اللي فيها رصيد (في نطاق المستخدم) والمخزن المقترح (الافتراضي أولًا).

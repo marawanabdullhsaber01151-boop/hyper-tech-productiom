@@ -29,7 +29,9 @@ import { getEnrichedBomItems } from "../lib/materials";
 import { PERMISSIONS } from "../lib/permissions";
 import { assertImageDataUrlOk, nextSecondarySortOrder } from "../lib/productImages";
 import { z } from "zod";
-import { KIND_CHANGE_MESSAGE, WIP_IN_WIP_MESSAGE, isRecipeItemType, isWipType, kindChangeBlocked, wipLineError } from "../lib/wipCore";
+import { KIND_CHANGE_MESSAGE, isRecipeItemType, isWipType, kindChangeBlocked } from "../lib/wipCore";
+import { assertNoBomCycle, loadBomGraph } from "../lib/bomGraph";
+import { explodeBom } from "../lib/bomExplosionCore";
 import { ensureWipInventoryItem } from "../lib/wipItems";
 
 const router = Router();
@@ -115,16 +117,6 @@ async function recipeItemType(tx: Tx, recipeId: number): Promise<string | null> 
   return r?.itemType ?? null;
 }
 
-/** وصفة الوسيط من غير وسيط تاني في مكوّناتها (منع الدورة). */
-async function assertNoWipInWipRecipe(tx: Tx, itemType: string | null, inventoryIds: Array<number | null | undefined>) {
-  const wanted = [...new Set(inventoryIds.filter((v): v is number => typeof v === "number"))];
-  if (!wanted.length || !isWipType(itemType)) return;
-  const rows = await tx.select({ category: inventoryItemsTable.category }).from(inventoryItemsTable).where(inArray(inventoryItemsTable.id, wanted));
-  if (wipLineError(itemType, rows.map((r: { category: string }) => r.category))) {
-    throw Object.assign(new Error(WIP_IN_WIP_MESSAGE), { status: 400, code: "WIP_IN_WIP" });
-  }
-}
-
 // GET /api/v1/bom/lookups — اختيارات النماذج (منتجات تامة + أصناف مخزون للربط). من غير أسعار ولا كميات مخزون.
 // (لازم قبل "/bom/:id" وإلا Express هيفسّر "lookups" كـ :id)
 router.get(
@@ -201,7 +193,6 @@ router.post(
       // والإنتاج عليها كان هيستهلك صفر خامات.
       const { recipe, recipeItems } = await db.transaction(async (tx) => {
         await assertInventoryItemsExist(tx, (items ?? []).map((i: { inventoryItemId?: number | null }) => i.inventoryItemId));
-        await assertNoWipInWipRecipe(tx, linkedType, (items ?? []).map((i: { inventoryItemId?: number | null }) => i.inventoryItemId));
         const [created] = await tx
           .insert(bomRecipesTable)
           .values({ ...recipeData, ...foundationFields })
@@ -224,6 +215,7 @@ router.post(
           .select()
           .from(bomRecipeItemsTable)
           .where(eq(bomRecipeItemsTable.recipeId, created.id));
+        await assertNoBomCycle(tx);
         await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "bom.recipe.create", resourceType: "bom_recipe", resourceId: created.id, afterData: { productName: created.productName, foundationItemId: created.foundationItemId, items: rows.length }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
         return { recipe: created, recipeItems: rows };
       });
@@ -305,6 +297,77 @@ router.get(
         .orderBy(productImagesTable.sortOrder);
 
       res.json({ ...recipe, items, images });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ADR 0067 — أدوار تشوف التكلفة في الشجرة (الباقي بيشوف الكميات من غير فلوس).
+const BOM_COST_ROLES: readonly string[] = ["chairman", "executive_manager", "production_manager", "production_controller", "purchasing_manager"];
+
+const explosionQuery = z.object({
+  qty: z.string().trim().regex(/^\d{1,9}(\.\d{1,3})?$/).optional(),
+  length: z.string().trim().regex(/^\d{1,4}(\.\d{1,3})?$/).optional(),
+});
+
+// GET /api/v1/bom/:id/explosion?qty=&length= — شجرة المواد لحد الخام + إجمالي الخامات + التكلفة بالقروش
+router.get(
+  "/bom/:id/explosion",
+  requireAuth,
+  requireRole(...PERMISSIONS.bom.view),
+  async (req, res, next) => {
+    try {
+      const id = parseIdParam(req.params.id, res);
+      if (id === null) return;
+      const q = explosionQuery.parse(req.query);
+      const loaded = await loadBomGraph();
+      const recipe = loaded.recipes.get(id);
+      if (!recipe) {
+        res.status(404).json({ error: { message: "الوصفة غير موجودة" } });
+        return;
+      }
+      const qty = q.qty ? Number(q.qty) : recipe.outputQty;
+      if (!(qty > 0)) {
+        res.status(400).json({ error: { message: "الكمية لازم تكون أكبر من صفر" } });
+        return;
+      }
+      const result = explodeBom(loaded.recipes, id, { qty, lengthM: q.length ? Number(q.length) : null });
+      const costVisible = BOM_COST_ROLES.includes(req.user!.role);
+      const strip = <T extends { unitCostPiasters: number; costPiasters: number; children: T[] }>(n: T): T => ({ ...n, unitCostPiasters: 0, costPiasters: 0, children: n.children.map(strip) });
+      res.json({
+        recipeId: id,
+        qty,
+        lengthM: q.length ? Number(q.length) : null,
+        costVisible,
+        root: costVisible ? result.root : strip(result.root),
+        rawTotals: costVisible ? result.rawTotals : result.rawTotals.map((r) => ({ ...r, costPiasters: 0 })),
+        totalCostPiasters: costVisible ? result.totalCostPiasters : 0,
+        nodeCount: result.nodeCount,
+        issues: result.issues,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// GET /api/v1/bom/:id/where-used — الوصفات اللي بتستهلك الوصفة دي كمنتج وسيط (مباشرة)
+router.get(
+  "/bom/:id/where-used",
+  requireAuth,
+  requireRole(...PERMISSIONS.bom.view),
+  async (req, res, next) => {
+    try {
+      const id = parseIdParam(req.params.id, res);
+      if (id === null) return;
+      const loaded = await loadBomGraph();
+      if (!loaded.recipes.has(id)) {
+        res.status(404).json({ error: { message: "الوصفة غير موجودة" } });
+        return;
+      }
+      const parents = [...new Set(loaded.parents.get(id) ?? [])].map((pid) => ({ id: pid, name: loaded.recipes.get(pid)?.name ?? "" }));
+      res.json({ recipeId: id, parents });
     } catch (err) {
       next(err);
     }
@@ -520,8 +583,6 @@ router.patch(
           if (kindChangeBlocked(beforeType, newType, (await recipeUsage(tx, id)).total > 0)) {
             throw Object.assign(new Error(KIND_CHANGE_MESSAGE), { status: 409, code: "RECIPE_KIND_CHANGE" });
           }
-          const lines = await tx.select({ inventoryItemId: bomRecipeItemsTable.inventoryItemId }).from(bomRecipeItemsTable).where(eq(bomRecipeItemsTable.recipeId, id));
-          await assertNoWipInWipRecipe(tx, newType ?? null, lines.map((l) => l.inventoryItemId));
           if (isWipType(newType) && foundationFields.foundationItemId) await ensureWipInventoryItem(tx, foundationFields.foundationItemId);
         }
         const [row] = await tx
@@ -529,6 +590,7 @@ router.patch(
           .set({ ...data, ...foundationFields, updatedAt: new Date() })
           .where(eq(bomRecipesTable.id, id))
           .returning();
+        await assertNoBomCycle(tx);
         await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "bom.recipe.update", resourceType: "bom_recipe", resourceId: id, beforeData: { productName: before.productName, isActive: before.isActive, outputQty: before.outputQty, referencePrice: before.referencePrice }, afterData: { productName: row!.productName, isActive: row!.isActive, outputQty: row!.outputQty, referencePrice: row!.referencePrice }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
         return row!;
       });
@@ -622,8 +684,8 @@ router.post(
         const [recipe] = await tx.select({ id: bomRecipesTable.id }).from(bomRecipesTable).where(eq(bomRecipesTable.id, recipeId)).for("update").limit(1);
         if (!recipe) throw Object.assign(new Error("الوصفة غير موجودة"), { status: 404 });
         await assertInventoryItemsExist(tx, [data.inventoryItemId]);
-        await assertNoWipInWipRecipe(tx, await recipeItemType(tx, recipeId), [data.inventoryItemId]);
         const [created] = await tx.insert(bomRecipeItemsTable).values({ ...data, recipeId }).returning();
+        await assertNoBomCycle(tx);
         await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "bom.item.add", resourceType: "bom_recipe", resourceId: recipeId, afterData: { itemId: created!.id, materialName: created!.materialName, qty: created!.qty, unit: created!.unit }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
         return created!;
       });
@@ -656,8 +718,8 @@ router.patch(
           .limit(1);
         if (!before) throw Object.assign(new Error("المكوّن غير موجود في الوصفة دي"), { status: 404 });
         await assertInventoryItemsExist(tx, [data.inventoryItemId]);
-        await assertNoWipInWipRecipe(tx, await recipeItemType(tx, recipeId), [data.inventoryItemId]);
         const [row] = await tx.update(bomRecipeItemsTable).set(data).where(eq(bomRecipeItemsTable.id, itemId)).returning();
+        await assertNoBomCycle(tx);
         await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "bom.item.update", resourceType: "bom_recipe", resourceId: recipeId, beforeData: { itemId, qty: before.qty, unit: before.unit, inventoryItemId: before.inventoryItemId, isFeatured: before.isFeatured }, afterData: { qty: row!.qty, unit: row!.unit, inventoryItemId: row!.inventoryItemId, isFeatured: row!.isFeatured }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
         return row!;
       });
