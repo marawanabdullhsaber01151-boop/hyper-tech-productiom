@@ -11,7 +11,7 @@ import { normalizeNumber } from "./recipesCore";
 interface Recipe { id: number; productName: string; productCode: string | null }
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
-export interface InternalOrderInitial { recipeId: number; qty: string; unit: string; notes?: string }
+export interface InternalOrderInitial { recipeId: number; qty: string; unit: string; notes?: string; /** ADR 0072: الأمر اللي الوسيط معمول عشانه (رابط حقيقي، مش ملاحظة). */ forOrderId?: number }
 
 /** أمر إنتاج داخلي لمنتج وسيط (تحت التشغيل): من غير عميل، وبيتسلّم للمخزن بس. وصفات الوسيط بس بتظهر هنا. */
 export function InternalOrderDialog({ onClose, onDone, initial }: { onClose: () => void; onDone: () => void | Promise<void>; initial?: InternalOrderInitial }) {
@@ -28,7 +28,7 @@ export function InternalOrderDialog({ onClose, onDone, initial }: { onClose: () 
   const err = internalOrderError({ recipeId, qty, neededBy });
   const save = async () => {
     const ok = await act.run(async () => {
-      await api.post<unknown>("/production-workflow/internal", { bomRecipeId: Number(recipeId), qty: qty.trim(), lengthM: normalizeNumber(lengthM) || undefined, unit: unit.trim() || t("prd.ord.n.unitDefault"), neededBy, priority, notes: notes.trim() || undefined });
+      await api.post<unknown>("/production-workflow/internal", { bomRecipeId: Number(recipeId), qty: qty.trim(), lengthM: normalizeNumber(lengthM) || undefined, unit: unit.trim() || t("prd.ord.n.unitDefault"), neededBy, priority, notes: notes.trim() || undefined, forOrderId: initial?.forOrderId });
       return true;
     }, t("prd.wip.done"));
     if (ok) await onDone();

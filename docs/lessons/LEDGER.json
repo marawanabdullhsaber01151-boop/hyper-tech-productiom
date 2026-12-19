@@ -185,6 +185,21 @@
         "orders_length_missing",
         "bom_recipe_items_recipe_idx"
       ]
+    },
+    {
+      "id": "L15",
+      "title": "الاقتراح «اطلب وسيط» من غير رابط حقيقي بالأمر ولا خصم للجاري كان هيتكرر ويعمل أوامر وسيط زيادة وعالقة",
+      "rule": "أي أمر فرعي بيتربط بأصله برابط حقيقي (FK + قيد) مش ملاحظة نصية، والاحتياج الصافي = النقص − الاستلامات المجدولة، وأي أمر فرعي شغّال لأصل اتلغى يظهر في الصحة",
+      "test": "src/wipChain.regression.test.ts",
+      "ref": "ADR 0072; Vollmann et al. Manufacturing Planning and Control (netting and scheduled receipts); APICS Dictionary (planned order release)",
+      "severity": "medium",
+      "date": "2026-12-20",
+      "guards": [
+        "parentLinkError(",
+        "notInArray(productionWorkflowOrdersTable.workflowStatus, [...WIP_ORDER_DONE_STATUSES])",
+        "wip_child_parent_cancelled",
+        "ON DELETE RESTRICT"
+      ]
     }
   ]
 }

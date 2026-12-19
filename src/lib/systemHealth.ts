@@ -707,6 +707,30 @@ const DEFS: CheckDef[] = [
     },
   },
   {
+    id: "wip_child_parent_cancelled",
+    group: "stock",
+    title: "أمر وسيط شغّال والأمر اللي طلبه اتلغى",
+    run: async () => {
+      // ADR 0072: الوسيط اتعمل عشان أمر (عميل أو أعلى) واتلغى. مش لازم يتلغي (ممكن يفيد المخزن)، بس لازم حد يقرر.
+      const r = await rows<{ order_number: string; parent_number: string }>(sql`
+        SELECT c.order_number, p.order_number AS parent_number
+        FROM production_workflow_orders c
+        JOIN production_workflow_orders p ON p.id = c.parent_order_id
+        WHERE p.workflow_status = 'cancelled'
+          AND c.workflow_status NOT IN ('delivered_warehouse','delivered_customer','cancelled','closed','corrected')
+        ORDER BY c.created_at DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "مفيش أمر وسيط شغّال لأمر اتلغى." };
+      return {
+        status: "warn",
+        message: `${r.length} أمر وسيط لسه شغّال والأمر اللي اتعمل عشانه اتلغى.`,
+        action: "قرر لكل واحد: كمّله (الناتج يدخل مخزن تحت التشغيل ويفيد أوامر تانية) أو الغيه قبل ما تتصرف له خامات.",
+        count: r.length,
+        examples: r.slice(0, 5).map((x) => `${x.order_number} (للأمر الملغي ${x.parent_number})`),
+        href: "/v2/staff/production?tab=wip",
+      };
+    },
+  },
+  {
     id: "orders_length_missing",
     group: "stock",
     title: "أمر إنتاج شغّال لوصفة فيها مكوّن بالمتر ومن غير طول",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MATERIALS_DECIDE_ROLES, PREPARE_ONLY_ROLES, chosenSource, decisionBody, defaultMode, defaultQty, materialsError, shortageOf, sourceError, sourcesOf, type CheckedMaterial } from "./materialsRules";
+import { MATERIALS_DECIDE_ROLES, PREPARE_ONLY_ROLES, chosenSource, decisionBody, defaultMode, defaultQty, materialsError, shortageOf, sourceError, sourcesOf, wipCovered, wipOrderQty, wipShortage, type CheckedMaterial } from "./materialsRules";
 
 const cu: CheckedMaterial = { inventoryItemId: 1, materialName: "نحاس", requestedQty: "10.000", availableQty: "20.000", unit: "كجم", sufficient: true };
 const pl: CheckedMaterial = { inventoryItemId: 2, materialName: "بلاستيك", requestedQty: "5.000", availableQty: "3.000", unit: "كجم", sufficient: false };
@@ -74,5 +74,30 @@ describe("مخزن المصدر (W3)", () => {
   it("سيرفر قديم من غير مخازن: مفيش أخطاء", () => {
     const old = wm(); delete old.warehouses;
     expect(sourceError({ mode: "approve", list: [old], qtys: {}, chosen: {}, prepareOnly: true }).code).toBeNull();
+  });
+});
+
+describe("ربط الوسيط: النقص الصافي بعد الأوامر الجارية", () => {
+  const wipBase: CheckedMaterial = { inventoryItemId: 9, materialName: "هاوسنج", requestedQty: "100.000", availableQty: "30.000", unit: "قطعة", sufficient: false };
+  it("سيرفر قديم من غير أرقام صافية: الاقتراح = النقص", () => {
+    const m = { ...wipBase, wip: { recipeId: 4, recipeName: "هاوسنج" } };
+    expect(wipOrderQty(m)).toBe("70");
+    expect(wipShortage(m)).toEqual({ recipeId: 4, qty: "70" });
+    expect(wipCovered(m)).toBe(false);
+  });
+  it("أمر جاري بيغطي جزء: بيقترح الباقي بس ومعاه المعلومة", () => {
+    const m = { ...wipBase, wip: { recipeId: 4, recipeName: "هاوسنج", openOrders: [{ id: 1, orderNumber: "WPO-0001", qty: "50", status: "in_production" }], toOrder: 20 } };
+    expect(wipShortage(m)).toEqual({ recipeId: 4, qty: "20" });
+    expect(wipCovered(m)).toBe(false);
+  });
+  it("أمر جاري بيغطي كل النقص: مفيش اقتراح جديد وبيظهر إنه مغطّى", () => {
+    const m = { ...wipBase, wip: { recipeId: 4, recipeName: "هاوسنج", openOrders: [{ id: 1, orderNumber: "WPO-0001", qty: "70", status: "claimed" }], toOrder: 0 } };
+    expect(wipShortage(m)).toBeNull();
+    expect(wipCovered(m)).toBe(true);
+  });
+  it("خامة كفاية أو مش وسيط: مفيش اقتراح ولا تغطية", () => {
+    expect(wipShortage({ ...wipBase, sufficient: true, wip: { recipeId: 4, recipeName: "x" } })).toBeNull();
+    expect(wipShortage(wipBase)).toBeNull();
+    expect(wipCovered(wipBase)).toBe(false);
   });
 });

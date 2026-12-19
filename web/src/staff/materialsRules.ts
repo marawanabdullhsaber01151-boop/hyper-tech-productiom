@@ -16,7 +16,16 @@ export interface CheckedMaterial {
   warehouses?: SourceOption[];
   suggestedWarehouseId?: number | null;
   /** W7-3: لو الخامة منتج وسيط: وصفته الفعّالة (null = مفيش وصفة). غايب/null لو مش وسيط. */
-  wip?: { recipeId: number | null; recipeName: string | null } | null;
+  wip?: WipInfo | null;
+}
+/** ADR 0072: أوامر وسيط مفتوحة لنفس الأمر + النقص الصافي (بعد خصمها) اللي لسه محتاج أمر. الحقول الرقمية غايبة من سيرفر قديم. */
+export interface WipInfo {
+  recipeId: number | null;
+  recipeName: string | null;
+  openOrders?: Array<{ id: number; orderNumber: string; qty: string; status: string }>;
+  shortage?: number;
+  scheduled?: number;
+  toOrder?: number;
 }
 export interface SourceOption { warehouseId: number; name: string; isDefault: boolean; qty: string }
 export type MaterialsMode = "approve" | "partial" | "reject";
@@ -93,9 +102,12 @@ export function decisionBody(input: { mode: MaterialsMode; comment: string; list
   return { action: input.mode, comment, ...(sources && input.mode === "approve" ? { sources } : {}) };
 }
 
-/** الكمية المقترحة لأمر إنتاج الوسيط: النقص نفسه (المطلوب - المتاح)، بأقصى 3 خانات عشرية من غير أصفار زيادة. */
-export const wipOrderQty = (m: CheckedMaterial): string => String(Number(shortageOf(m).toFixed(3)));
+/** الكمية المقترحة لأمر إنتاج الوسيط: النقص الصافي بعد أوامر الوسيط المفتوحة (من السيرفر)، ولسيرفر قديم النقص نفسه. بأقصى 3 خانات عشرية. */
+export const wipOrderQty = (m: CheckedMaterial): string => String(Number((m.wip?.toOrder ?? shortageOf(m)).toFixed(3)));
 
-/** نقص خامة وسيطة: زرار الاقتراح بيظهر بس لو فيه نقص والخامة وسيط. وصفتها null يعني مفيش وصفة فنقول كده. */
+/** نقص خامة وسيطة: زرار الاقتراح بيظهر بس لو فيه نقص لسه ماتطلبش والخامة وسيط. وصفتها null يعني مفيش وصفة فنقول كده. */
 export const wipShortage = (m: CheckedMaterial): { recipeId: number | null; qty: string } | null =>
-  !m.sufficient && m.wip && shortageOf(m) > 0 ? { recipeId: m.wip.recipeId, qty: wipOrderQty(m) } : null;
+  !m.sufficient && m.wip && shortageOf(m) > 0 && Number(wipOrderQty(m)) > 0 ? { recipeId: m.wip.recipeId, qty: wipOrderQty(m) } : null;
+
+/** النقص كله مغطّى بأوامر وسيط مفتوحة (مفيش حاجة تتطلب تاني، بس لازم تستنى). */
+export const wipCovered = (m: CheckedMaterial): boolean => !m.sufficient && !!m.wip && shortageOf(m) > 0 && (m.wip.openOrders?.length ?? 0) > 0 && Number(wipOrderQty(m)) === 0;

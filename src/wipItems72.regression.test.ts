@@ -34,7 +34,9 @@ describe("W7-3: اقتراح إنتاج الوسيط عند النقص", () => {
   const lib = src("src/lib/wipItems.ts");
   it("فحص الخامات بيرجّع وصفة الوسيط لكل خامة", () => {
     expect(wf).toMatch(/wipSuggestionsFor\(db, materials\.map/);
-    expect(wf).toMatch(/wip: wipSuggestions\.get\(m\.inventoryItemId\) \?\? null/);
+    // ADR 0072: الاقتراح بيتقري مرة وبيتضاف له الأوامر الجارية والنقص الصافي
+    expect(wf).toMatch(/const sug = wipSuggestions\.get\(m\.inventoryItemId\) \?\? null/);
+    expect(wf).toMatch(/wip: sug \? \{ \.\.\.sug, openOrders: kids/);
   });
   it("الاقتراح من أصناف فئتها وسيط ووصفة فعّالة بس، والأحدث أولًا", () => {
     expect(lib).toMatch(/eq\(inventoryItemsTable\.category, WIP_INVENTORY_CATEGORY\)/);

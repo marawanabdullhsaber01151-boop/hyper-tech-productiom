@@ -14,7 +14,7 @@ import { routingForRecipe } from "../lib/routingResolve";
 import { QUALITY_DECIDE_ROLES, checkQualityDone } from "../lib/productionQualityCore";
 import { z } from "zod";
 import { Router, Request, Response, NextFunction } from "express";
-import { eq, desc, sql, and, inArray } from "drizzle-orm";
+import { eq, desc, sql, and, inArray, notInArray } from "drizzle-orm";
 import { db } from "../db";
 import {
   productionWorkflowOrdersTable,
@@ -54,6 +54,7 @@ import { rawCandidates } from "../lib/productionSources";
 import { warehouseScopeOf } from "../lib/warehouseScope";
 import { inScope } from "../lib/warehouseAccess";
 import { wipInventoryItemForRecipe, wipSuggestionsFor } from "../lib/wipItems";
+import { PARENT_LINK_MESSAGES, WIP_ORDER_DONE_STATUSES, netWipNeed, parentLinkError } from "../lib/wipNettingCore";
 import { isCustomerCancelled, lateCancelDeliveryViolation, lateCancelStockNote } from "../lib/cancellation";
 import { ORDER_CREATE_ROLES, WIP_ITEM_TYPE, WIP_ORDER_CREATE_ROLES, checkInternalOrder, checkOrderCreate, customerSellableItemType, deliveryTypeAllowed } from "../lib/orderIntakeCore";
 import {
@@ -548,6 +549,17 @@ router.post(
       }
       const routingForOrder = await routingForRecipe(recipe.id);
       const order = await db.transaction(async (tx) => {
+        // ADR 0072: الأمر الأصل (لو اتحدد) لازم يكون موجود ومفتوح. قفل مشاركة عشان ماحدش يلغيه بين الفحص والإدخال.
+        if (data.forOrderId) {
+          const [parent] = await tx
+            .select({ id: productionWorkflowOrdersTable.id, status: productionWorkflowOrdersTable.workflowStatus })
+            .from(productionWorkflowOrdersTable)
+            .where(eq(productionWorkflowOrdersTable.id, data.forOrderId))
+            .for("share")
+            .limit(1);
+          const bad = parentLinkError(parent ? { id: parent.id, status: parent.status } : null);
+          if (bad) throw Object.assign(new Error(PARENT_LINK_MESSAGES[bad]), { status: 409, code: bad });
+        }
         // صنف المخزون بفئة «وسيط» لازم يكون موجود قبل الإنتاج عشان الناتج يدخل مخزن تحت التشغيل
         await wipInventoryItemForRecipe(tx, recipe.id);
         const orderNumber = await generateInternalOrderNumber(tx);
@@ -588,6 +600,7 @@ router.post(
             frozenCostPiasters: frozen.costPiasters,
             unit: data.unit,
             bomRecipeId: recipe.id,
+            parentOrderId: data.forOrderId ?? null,
             customerName: "إنتاج داخلي (تحت التشغيل)",
             orderSource: "direct",
             priority: data.priority,
@@ -606,7 +619,7 @@ router.post(
           resourceType: "production_workflow_order",
           resourceId: inserted.id,
           beforeData: null,
-          afterData: { workflowStatus: inserted.workflowStatus, orderNumber: inserted.orderNumber, orderKind: "internal_wip" },
+          afterData: { workflowStatus: inserted.workflowStatus, orderNumber: inserted.orderNumber, orderKind: "internal_wip", parentOrderId: inserted.parentOrderId },
         });
         await recordProductionTransitionEvent(tx, {
           workflowOrderId: inserted.id,
@@ -1195,11 +1208,22 @@ router.get(
       const cands = await rawCandidates(materials.map((m) => m.inventoryItemId));
       // W7-3: لو الخامة منتج وسيط (فئة «وسيط») بنرجّع وصفته عشان الشاشة تقترح «اطلب إنتاج وسيط» عند النقص.
       const wipSuggestions = await wipSuggestionsFor(db, materials.map((m) => m.inventoryItemId));
+      // ADR 0072: أوامر وسيط مفتوحة اتعملت لنفس الأمر (استلامات مجدولة) عشان الاقتراح ما يتكررش.
+      const wipRecipeIds = [...new Set([...wipSuggestions.values()].map((w) => w.recipeId).filter((v): v is number => v !== null))];
+      const openChildren = wipRecipeIds.length
+        ? await db
+            .select({ id: productionWorkflowOrdersTable.id, orderNumber: productionWorkflowOrdersTable.orderNumber, qty: productionWorkflowOrdersTable.qty, status: productionWorkflowOrdersTable.workflowStatus, bomRecipeId: productionWorkflowOrdersTable.bomRecipeId })
+            .from(productionWorkflowOrdersTable)
+            .where(and(eq(productionWorkflowOrdersTable.parentOrderId, id), inArray(productionWorkflowOrdersTable.bomRecipeId, wipRecipeIds), notInArray(productionWorkflowOrdersTable.workflowStatus, [...WIP_ORDER_DONE_STATUSES])))
+        : [];
       const withWarehouses = materials.map((m) => {
         const visible = visibleCandidates(cands.get(m.inventoryItemId) ?? [], scope);
+        const sug = wipSuggestions.get(m.inventoryItemId) ?? null;
+        const kids = sug?.recipeId == null ? [] : openChildren.filter((c) => c.bomRecipeId === sug.recipeId).map((c) => ({ id: c.id, orderNumber: c.orderNumber, qty: c.qty, status: c.status }));
         return {
           ...m,
-          wip: wipSuggestions.get(m.inventoryItemId) ?? null,
+          // النقص الصافي بعد خصم أوامر الوسيط المفتوحة (استلامات مجدولة)؛ الواجهة بتعرض toOrder كاقتراح
+          wip: sug ? { ...sug, openOrders: kids, ...netWipNeed({ requested: Number(m.requestedQty), available: Number(m.availableQty), unit: m.unit, open: kids.map((k) => ({ qty: Number(k.qty) })) }) } : null,
           warehouses: visible.map((w) => ({ warehouseId: w.warehouseId, name: w.name, isDefault: w.isDefault, qty: w.qty })),
           suggestedWarehouseId: suggestSource(m.requestedQty, visible),
         };

@@ -58,7 +58,7 @@ describe("«اطلب إنتاج وسيط» في قرار الخامات", () => 
     expect(await within(form).findByDisplayValue("2")).toBeTruthy();
     fireEvent.input(within(form).getByLabelText(/التاريخ المطلوب/), { target: { value: "2099-02-01" } });
     fireEvent.click(within(form).getByRole("button", { name: "إنشاء الأمر الداخلي" }));
-    await waitFor(() => expect(calls.find((c) => c.key === "POST /production-workflow/internal")?.body).toMatchObject({ bomRecipeId: 7, qty: "2", notes: "لتغطية نقص وسيط في أمر PO-5" }));
+    await waitFor(() => expect(calls.find((c) => c.key === "POST /production-workflow/internal")?.body).toMatchObject({ bomRecipeId: 7, qty: "2", forOrderId: 5, notes: "لتغطية نقص وسيط في أمر PO-5" }));
     expect(JSON.stringify(calls.find((c) => c.key === "POST /production-workflow/internal")?.body)).not.toMatch(/customer/i);
   });
   it("أمين المخزن: مفيش زرار، فيه تلميح يطلب من الإنتاج", async () => {
@@ -78,6 +78,27 @@ describe("«اطلب إنتاج وسيط» في قرار الخامات", () => 
     const dlg = await openDecision();
     expect(await within(dlg).findByText(/مالوش وصفة فعّالة/)).toBeTruthy();
     expect(within(dlg).queryByRole("button", { name: "اطلب إنتاج وسيط" })).toBeNull();
+  });
+  it("أمر وسيط جاري بيغطي النقص كله: بيتعرض رقمه ومفيش زرار طلب جديد", async () => {
+    login("operations_manager");
+    check = { materials: [mat({ wip: { recipeId: 7, recipeName: "عجينة", openOrders: [{ id: 1, orderNumber: "WPO-0001", qty: "2", status: "claimed" }], toOrder: 0 } })], allSufficient: false };
+    stub();
+    render(<ToastProvider><Production /></ToastProvider>);
+    const dlg = await openDecision();
+    expect(await within(dlg).findByText(/أمر وسيط جاري لنفس الأمر/)).toBeTruthy();
+    expect(within(dlg).getByText(/WPO-0001/)).toBeTruthy();
+    expect(within(dlg).queryByRole("button", { name: "اطلب إنتاج وسيط" })).toBeNull();
+  });
+  it("أمر جاري بيغطي جزء: بيتعرض والزرار بيفضل للباقي بس", async () => {
+    login("operations_manager");
+    check = { materials: [mat({ wip: { recipeId: 7, recipeName: "عجينة", openOrders: [{ id: 1, orderNumber: "WPO-0001", qty: "1", status: "claimed" }], toOrder: 1 } })], allSufficient: false };
+    stub();
+    render(<ToastProvider><Production /></ToastProvider>);
+    const dlg = await openDecision();
+    expect(await within(dlg).findByText(/لسه ناقص 1 كجم/)).toBeTruthy();
+    fireEvent.click(within(dlg).getByRole("button", { name: "اطلب إنتاج وسيط" }));
+    const form = await screen.findByRole("dialog");
+    expect(await within(form).findByDisplayValue("1")).toBeTruthy();
   });
   it("خامة عادية ناقصة: مفيش اقتراح", async () => {
     login("operations_manager");

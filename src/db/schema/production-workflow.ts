@@ -109,6 +109,8 @@ export const productionWorkflowOrdersTable = pgTable(
     lengthM: numeric("length_m", { precision: 8, scale: 3 }),
     // ADR 0069: تكلفة الخامات المجمّدة وقت الإنشاء بالقروش (للأدوار المصرّح لها بس)؛ null = التفكيك مش ممكن
     frozenCostPiasters: bigint("frozen_cost_piasters", { mode: "number" }),
+    /** ADR 0072: الأمر الأصل اللي اتعمل الوسيط عشانه (null = وسيط مستقل). FK ذاتي في الهجرة 0129. */
+    parentOrderId: integer("parent_order_id"),
     unit: text("unit").notNull().default("وحدة"),
     // 42ب: عدد القطع في الكرتونة وقت الطلب (NULL = مفيش كرتونة صالحة). الكمية نفسها دايمًا بالقطع.
     piecesPerCarton: integer("pieces_per_carton"),
@@ -282,6 +284,8 @@ export const createWorkflowOrderSchema = z.object({
 export const createInternalOrderSchema = z.object({
   qty: z.string().min(1, "الكمية مطلوبة"),
   lengthM: lengthMSchema.optional().nullable(),
+  /** ADR 0072: الأمر اللي الوسيط ده معمول عشانه (اختياري). */
+  forOrderId: z.number().int().positive().optional().nullable(),
   unit: z.string().default("وحدة"),
   bomRecipeId: z.number({ required_error: "لازم تختار منتج وسيط له وصفة تصنيع" }),
   priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),

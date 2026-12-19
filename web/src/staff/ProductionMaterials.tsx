@@ -6,7 +6,7 @@ import { useQuery } from "../api/hooks";
 import { t, type CopyKey } from "../copy";
 import { Button, Dialog, Field, InlineAlert, Radio, Select, StatusPill, Textarea } from "../design/components";
 import { formatNumber } from "../lib/format";
-import { PREPARE_ONLY_ROLES, chosenSource, decisionBody, defaultMode, defaultQty, materialsError, shortMaterials, sourceError, sourcesOf, shortageOf, wipShortage, type CheckedMaterial, type MaterialsMode } from "./materialsRules";
+import { PREPARE_ONLY_ROLES, chosenSource, decisionBody, defaultMode, defaultQty, materialsError, shortMaterials, sourceError, sourcesOf, shortageOf, wipCovered, wipShortage, type CheckedMaterial, type MaterialsMode } from "./materialsRules";
 import { InternalOrderDialog, type InternalOrderInitial } from "./ProductionInternalOrder";
 import { canCreateInternalOrder } from "./orderRules";
 import type { OrderRow } from "./ProductionOrders";
@@ -36,11 +36,16 @@ export function MaterialsDialog({ row, role, onClose, onDone }: { row: OrderRow;
   const ready = check.data !== null && check.data !== undefined && !check.loading;
 
   const wipHint = (m: CheckedMaterial) => {
+    const open = m.wip?.openOrders ?? [];
+    const list = open.map((o) => t("prd.ord.m.wipOne", { no: o.orderNumber, qty: `${formatNumber(Number(o.qty))} ${m.unit}` })).join(t("prd.ord.m.sep"));
     const w = wipShortage(m);
-    if (!w) return null;
+    const info = open.length
+      ? <p class="prd-muted">{wipCovered(m) ? t("prd.ord.m.wipOpen", { list }) : t("prd.ord.m.wipOpenMore", { list, n: formatNumber(Number(w?.qty ?? 0)), unit: m.unit })}</p>
+      : null;
+    if (!w) return info;
     if (w.recipeId === null) return <p class="prd-muted">{t("prd.ord.m.wipNoRecipe")}</p>;
-    if (!canCreateInternalOrder(role)) return <p class="prd-muted">{t("prd.ord.m.wipAsk")}</p>;
-    return <Button size="sm" variant="secondary" onClick={() => setOrdering({ recipeId: w.recipeId!, qty: w.qty, unit: m.unit, notes: t("prd.ord.m.wipNote", { no: row.orderNumber }) })}>{t("prd.ord.m.wipAction")}</Button>;
+    if (!canCreateInternalOrder(role)) return <>{info}<p class="prd-muted">{t("prd.ord.m.wipAsk")}</p></>;
+    return <>{info}<Button size="sm" variant="secondary" onClick={() => setOrdering({ recipeId: w.recipeId!, qty: w.qty, unit: m.unit, forOrderId: row.id, notes: t("prd.ord.m.wipNote", { no: row.orderNumber }) })}>{t("prd.ord.m.wipAction")}</Button></>;
   };
 
   const send = async () => {
