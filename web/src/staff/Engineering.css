@@ -30,3 +30,7 @@
 .bom-leaf { padding-inline-start: var(--sp-4); }
 .bom-node__qty { font-variant-numeric: tabular-nums; }
 .bom-node__cost { font-variant-numeric: tabular-nums; color: var(--c-text-muted, inherit); }
+
+.bom-why { display: inline-block; margin-inline-start: var(--space-2, 8px); font-size: 0.85em; }
+.bom-why > summary { cursor: pointer; color: var(--color-link, inherit); }
+.bom-why > p { margin: 4px 0 0; }

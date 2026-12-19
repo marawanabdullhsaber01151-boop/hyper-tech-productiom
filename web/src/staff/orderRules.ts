@@ -76,6 +76,11 @@ export function orderActions(role: string, status: string): OrderAction[] {
 export const canEditNeededBy = (userId: number | undefined, order: OrderLike) =>
   userId !== undefined && order.createdById === userId && !has(FINAL_STATUSES, order.workflowStatus);
 
+/** تحديد/تعديل طول المنتج: نفس أدوار الاستلام، وقبل تجهيز الخامات بس (نفس حدود المسار في السيرفر، ADR 0071). */
+export const LENGTH_EDIT_ROLES = ["production_manager", "operations_manager", "executive_manager", "chairman"] as const;
+export const LENGTH_EDIT_STATUSES = ["new", "awaiting_operations_claim", "claimed", "pending_supervisor"] as const;
+export const canSetLength = (role: string, order: { workflowStatus: string }) => has(LENGTH_EDIT_ROLES, role) && has(LENGTH_EDIT_STATUSES, order.workflowStatus);
+
 export const canCreateOrder = (role: string) => has(ORDER_CREATE_ROLES, role);
 export const canCreateInternalOrder = (role: string) => has(WIP_ORDER_CREATE_ROLES, role);
 export const canViewOrders = (role: string) => has(ORDER_VIEW_ROLES, role);

@@ -36,6 +36,7 @@ export interface RecipeItemRow {
   featuredImageData: string | null;
   linked: boolean;
   scrapPct?: string;
+  scrapFixedQty?: string;
   qtyPerMeter?: string | null;
 }
 
@@ -131,8 +132,8 @@ export function recipePayload(f: RecipeForm, includeProduct: boolean) {
 
 /* ───────────── نموذج المكوّن ───────────── */
 
-export interface ItemForm { inventoryItemId: string; materialName: string; qty: string; unit: string; unitCost: string; isFeatured: boolean; featuredImageData: string | null; scrapPct?: string; qtyPerMeter?: string }
-export type ItemFormError = "material" | "qty" | "unit" | "unitCost" | "scrapPct" | "qtyPerMeter" | null;
+export interface ItemForm { inventoryItemId: string; materialName: string; qty: string; unit: string; unitCost: string; isFeatured: boolean; featuredImageData: string | null; scrapPct?: string; scrapFixedQty?: string; qtyPerMeter?: string }
+export type ItemFormError = "material" | "qty" | "unit" | "unitCost" | "scrapPct" | "scrapFixedQty" | "qtyPerMeter" | null;
 
 export function itemError(f: ItemForm): ItemFormError {
   if (!f.inventoryItemId && !f.materialName.trim()) return "material";
@@ -141,6 +142,8 @@ export function itemError(f: ItemForm): ItemFormError {
   if (f.unitCost.trim() && !isMoney(normalizeNumber(f.unitCost))) return "unitCost";
   const scrap = normalizeNumber(f.scrapPct ?? "");
   if (scrap && !(/^\d{1,2}(\.\d{1,2})?$/.test(scrap) && Number(scrap) <= 90)) return "scrapPct";
+  const fixedScrap = normalizeNumber(f.scrapFixedQty ?? "");
+  if (fixedScrap && !/^\d{1,9}(\.\d{1,3})?$/.test(fixedScrap)) return "scrapFixedQty";
   const perM = normalizeNumber(f.qtyPerMeter ?? "");
   if (perM && !/^\d{1,9}(\.\d{1,3})?$/.test(perM)) return "qtyPerMeter";
   return null;
@@ -156,6 +159,7 @@ export function itemPayload(f: ItemForm) {
     isFeatured: f.isFeatured,
     featuredImageData: f.isFeatured ? f.featuredImageData : null,
     scrapPct: normalizeNumber(f.scrapPct ?? "") || "0",
+    scrapFixedQty: normalizeNumber(f.scrapFixedQty ?? "") || "0",
     qtyPerMeter: normalizeNumber(f.qtyPerMeter ?? "") || null,
   };
 }

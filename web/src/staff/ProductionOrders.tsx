@@ -12,12 +12,14 @@ import { MaterialsDialog } from "./ProductionMaterials";
 import { QtyCell } from "./QtyCell";
 import { InternalOrderDialog } from "./ProductionInternalOrder";
 import { OrderNotes } from "./ProductionNotes";
+import { normalizeNumber } from "./recipesCore";
 import { canReadNotes, hoursLabel, stalledMap, type StalledRow } from "./oversightCore";
 import {
   ORDER_PRIORITIES,
   canCreateInternalOrder,
   canCreateOrder,
   canEditNeededBy,
+  canSetLength,
   cairoToday,
   countByStatus,
   createError,
@@ -45,6 +47,7 @@ export interface OrderRow {
   priority: string;
   workflowStatus: string;
   neededBy: string | null;
+  lengthM?: string | null;
   createdById?: number;
   lifecycleRevision?: number;
   currentStage?: string | null;
@@ -95,7 +98,7 @@ export function ProductionOrders({ kind = "customer" }: { kind?: "customer" | "w
   const [noteFor, setNoteFor] = useState<OrderRow | null>(null);
   const [creating, setCreating] = useState<OrderRow | boolean>(false);
   const [creatingInternal, setCreatingInternal] = useState(false);
-  const [dialog, setDialog] = useState<{ row: OrderRow; kind: OrderAction | "due" } | null>(null);
+  const [dialog, setDialog] = useState<{ row: OrderRow; kind: OrderAction | "due" | "length" } | null>(null);
   const list = useQuery((signal) => api.get<OrderRow[]>("/production-workflow", { signal }), []);
   const seeStalled = canReadNotes(role);
   const stalledQ = useQuery((signal) => (seeStalled ? api.get<StalledRow[]>("/production-oversight/stalled", { signal }) : Promise.resolve([] as StalledRow[])), [seeStalled]);
@@ -199,7 +202,7 @@ function Row({ label, value }: { label: string; value: string | null | undefined
   return <div class="prd-kv"><span class="prd-muted">{label}</span><span>{value || "—"}</span></div>;
 }
 
-function OrderDetail({ row, role, stalledRow, userId, onClose, onAction, onDuplicate }: { row: OrderRow; role: string; stalledRow?: StalledRow; userId: number | undefined; onClose: () => void; onAction: (k: OrderAction | "due") => void; onDuplicate?: () => void }) {
+function OrderDetail({ row, role, stalledRow, userId, onClose, onAction, onDuplicate }: { row: OrderRow; role: string; stalledRow?: StalledRow; userId: number | undefined; onClose: () => void; onAction: (k: OrderAction | "due" | "length") => void; onDuplicate?: () => void }) {
   const life = useQuery((signal) => api.get<Lifecycle>(`/production-workflow/${row.id}/lifecycle`, { signal }), [row.id]);
   const acts = orderActions(role, row.workflowStatus);
   const timeline = life.data?.timeline ?? [];
@@ -234,6 +237,7 @@ function OrderDetail({ row, role, stalledRow, userId, onClose, onAction, onDupli
           {acts.map((k) => <Button key={k} size="sm" variant={k === "cancel" ? "secondary" : "primary"} onClick={() => onAction(k)}>{t(`prd.ord.act.${k}` as CopyKey)}</Button>)}
           {onDuplicate ? <Button size="sm" variant="secondary" onClick={onDuplicate}>{t("prd.ord.act.duplicate")}</Button> : null}
           {canEditNeededBy(userId, row) ? <Button size="sm" variant="secondary" onClick={() => onAction("due")}>{t("prd.ord.act.due")}</Button> : null}
+          {canSetLength(role, row) ? <Button size="sm" variant="secondary" onClick={() => onAction("length")}>{t("prd.ord.act.length")}</Button> : null}
         </div>
         <OrderNotes orderId={row.id} role={role} />
         <p class="prd-muted">{t("prd.ord.d.otherBoards")}</p>
@@ -262,7 +266,7 @@ function OrderDetail({ row, role, stalledRow, userId, onClose, onAction, onDupli
   );
 }
 
-function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: OrderAction | "due"; onClose: () => void; onDone: () => void | Promise<void> }) {
+function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: OrderAction | "due" | "length"; onClose: () => void; onDone: () => void | Promise<void> }) {
   const act = useAct();
   const team = useQuery((signal) => (kind === "receive" ? api.get<{ supervisors: Member[]; qualityControllers: Member[] }>("/production-workflow/team-options", { signal }) : Promise.resolve(null)), [kind]);
   const sups = team.data?.supervisors ?? [];
@@ -278,6 +282,7 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
   const [deliveryType, setType] = useState(internal ? "warehouse" : "customer");
   const [notes, setNotes] = useState("");
   const [due, setDue] = useState(row.neededBy?.slice(0, 10) ?? "");
+  const [lengthM, setLengthM] = useState(row.lengthM ? String(Number(row.lengthM)) : "");
   const [pqty, setPqty] = useState("");
   // اقتراح تلقائي: الأقل حِملًا، لحد ما المستخدم يختار بنفسه.
   const autoSup = supervisorId || String(leastLoaded(sups)?.id ?? "");
@@ -287,6 +292,7 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
   if (kind === "receive") invalid = receiveError({ supervisorId: autoSup, qcId: autoQc, line, startDate, operational, pendingReason }) !== null;
   else if (kind === "cancel") invalid = reason.trim().length < 3;
   else if (kind === "due") invalid = !due || due === row.neededBy?.slice(0, 10);
+  else if (kind === "length") invalid = !/^\d{1,5}(\.\d{1,3})?$/.test(normalizeNumber(lengthM)) || !(Number(normalizeNumber(lengthM)) > 0);
   else if (kind === "hold" || kind === "rework" || kind === "correct") invalid = reason.trim().length < 3;
   else if (kind === "partial") invalid = partialQtyError(pqty, row.qty) !== null || reason.trim().length < 3;
 
@@ -301,6 +307,7 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
       else if (kind === "dispatch") await api.patch<unknown>(`/production-workflow/${id}/dispatch`, {});
       else if (kind === "partial") await api.post<unknown>(`/production-workflow/${id}/partial-completion`, { quantity: pqty.trim(), reason: reason.trim(), expectedRevision: row.lifecycleRevision });
       else if (kind === "hold" || kind === "resume" || kind === "rework" || kind === "correct") await api.post<unknown>(`/production-workflow/${id}/transition`, { targetStatus: TARGET[kind], reason: reason.trim() || undefined, expectedRevision: row.lifecycleRevision });
+      else if (kind === "length") await api.patch<unknown>(`/production-workflow/${id}/length`, { lengthM: normalizeNumber(lengthM) });
       else await api.patch<unknown>(`/production-workflow/${id}/needed-by`, { neededBy: due, reason: reason.trim() || undefined });
       return true;
     }, t(`prd.ord.${kindKey(kind)}.done` as CopyKey));
@@ -354,6 +361,9 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
             <Field label={t("prd.ord.v.notes")}><Textarea rows={2} maxLength={300} value={notes} onInput={(e) => setNotes(val(e))} /></Field>
           </>
         ) : null}
+        {kind === "length" ? (
+          <Field label={t("prd.ord.l.field")} hint={t("prd.ord.l.hint")} required error={lengthM && invalid ? t("prd.ord.l.bad") : undefined}><Input inputMode="decimal" value={lengthM} onInput={(e) => setLengthM(val(e))} /></Field>
+        ) : null}
         {kind === "due" ? (
           <>
             <Field label={t("prd.ord.u.date")} required><Input type="date" value={due} onInput={(e) => setDue(val(e))} /></Field>
@@ -365,8 +375,8 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
   );
 }
 
-const KEY = { advance: "a", receive: "r", cancel: "c", deliver: "v", confirm: "f", due: "u", dispatch: "x", hold: "h", resume: "s", rework: "w", partial: "p", correct: "o", decide: "m" } as const;
-const kindKey = (kind: OrderAction | "due") => KEY[kind];
+const KEY = { advance: "a", receive: "r", cancel: "c", deliver: "v", confirm: "f", due: "u", length: "l", dispatch: "x", hold: "h", resume: "s", rework: "w", partial: "p", correct: "o", decide: "m" } as const;
+const kindKey = (kind: OrderAction | "due" | "length") => KEY[kind];
 /** الحالة الهدف لكل انتقال عام (نفس CANONICAL_PRODUCTION_TRANSITIONS في السيرفر). */
 const TARGET = { hold: "held", resume: "in_production", rework: "rework", correct: "corrected" } as const;
 
@@ -401,7 +411,7 @@ function NewOrderDialog({ initial, known, onClose, onDone }: { initial?: OrderRo
     const recipe = recipeList.find((r) => String(r.id) === recipeId);
     if (!recipe) return;
     const ok = await act.run(async () => {
-      await api.post<unknown>("/production-workflow", { bomRecipeId: recipe.id, productName: recipe.productName, qty: qty.trim(), lengthM: lengthM.trim() || undefined, unit: unit.trim() || t("prd.ord.n.unitDefault"), customerName: customer.trim(), customerPhone: phone.trim() || undefined, customerEmail: email.trim() || undefined, orderSource: "direct", orderDetails: details.trim() || undefined, priority, neededBy });
+      await api.post<unknown>("/production-workflow", { bomRecipeId: recipe.id, productName: recipe.productName, qty: qty.trim(), lengthM: normalizeNumber(lengthM) || undefined, unit: unit.trim() || t("prd.ord.n.unitDefault"), customerName: customer.trim(), customerPhone: phone.trim() || undefined, customerEmail: email.trim() || undefined, orderSource: "direct", orderDetails: details.trim() || undefined, priority, neededBy });
       return true;
     }, t("prd.ord.n.done"));
     if (ok) { try { localStorage.setItem(LAST_CUSTOMER_KEY, customer.trim()); } catch { /* التخزين اختياري */ } await onDone(); }

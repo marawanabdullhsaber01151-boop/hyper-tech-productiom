@@ -21,6 +21,8 @@ export interface BomLine {
   scrapPct: number;
   /** كمية إضافية لكل متر من طول المنتج (سلك = 2 لكل متر مثلًا). null = مفيش اعتماد على الطول. */
   qtyPerMeter: number | null;
+  /** هالك ثابت لكل تشغيلة بوحدة المكوّن (بداية الحقن/التقطيع بتخسّر كمية ثابتة مهما كان العدد). بيتضاف مرة واحدة. */
+  fixedScrapQty?: number;
   /** وصفة المنتج الوسيط اللي بتنتج المكوّن ده (لو هو وسيط وله وصفة). */
   childRecipeId: number | null;
   /** المكوّن صنف وسيط (حتى لو من غير وصفة بعد). */
@@ -37,6 +39,15 @@ export interface BomRecipe {
 export type IssueCode = "CYCLE" | "TOO_DEEP" | "TOO_MANY_NODES" | "WIP_NO_RECIPE" | "NO_COST" | "BAD_SCRAP" | "LENGTH_REQUIRED" | "UNKNOWN_RECIPE" | "BAD_OUTPUT_QTY";
 export interface Issue { code: IssueCode; recipeId: number | null; lineId: number | null; name: string }
 
+/** وحدات العدّ: مفيش نص قطعة ولا ربع مسمار، فالمسحوب بيتقرّب لأعلى لعدد صحيح (ADR 0070). غير كده الوحدة مستمرة (كجم، متر، لتر). */
+export const COUNT_UNITS: ReadonlySet<string> = new Set([
+  "pcs", "pc", "piece", "pieces", "unit", "units", "carton", "cartons", "bag", "bags", "box", "boxes", "set", "sets", "nos",
+  "قطعة", "قطع", "عدد", "وحدة", "كرتونة", "كراتين", "كيس", "أكياس", "علبة", "علب", "طقم", "حبة", "فيشة", "مسمار", "زرار",
+]);
+export const isCountUnit = (unit: string | null | undefined): boolean => COUNT_UNITS.has((unit ?? "").trim().toLowerCase());
+/** تقريب لأعلى لعدد صحيح مع تسامح للأخطاء العائمة (400.0000001 تفضل 400). */
+export const ceilCount = (x: number): number => Math.ceil(x - 1e-6);
+
 export type NodeKind = "product" | "wip" | "wip_no_recipe" | "raw";
 export interface TreeNode {
   recipeId: number | null;
@@ -52,7 +63,22 @@ export interface TreeNode {
   scrapPct: number;
   unitCostPiasters: number;
   costPiasters: number;
+  /** «ليه الرقم ده؟» (R3): مكوّنات الحساب عشان الواجهة تشرحه. اختياري للعقد اللي مالهاش حساب (الجذر). */
+  explain?: NeedExplain;
   children: TreeNode[];
+}
+
+export interface NeedExplain {
+  /** الكمية الثابتة للمكوّن لكل دفعة (من الوصفة). */
+  base: number;
+  perMeter: number | null;
+  lengthM: number | null;
+  /** المطلوب ÷ ناتج الدفعة. */
+  factor: number;
+  scrapPct: number;
+  fixedScrapQty: number;
+  /** اتقرّب لأعلى لعدد صحيح لأن الوحدة وحدة عدّ. */
+  roundedUp: boolean;
 }
 
 export interface RawTotal { inventoryItemId: number | null; name: string; unit: string; qty: number; costPiasters: number }
@@ -70,19 +96,34 @@ export function piastersOf(pounds: string | number | null | undefined): number |
   return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0") || "0");
 }
 
-/** الكمية المسحوبة لمكوّن واحد لكمية مطلوبة من الوصفة (factor = المطلوب ÷ outputQty). */
-export function lineNeed(line: Pick<BomLine, "qty" | "qtyPerMeter" | "scrapPct">, factor: number, lengthM: number | null | undefined): { net: number; gross: number; issues: Array<"BAD_SCRAP" | "LENGTH_REQUIRED"> } {
+/**
+ * الكمية المسحوبة لمكوّن واحد لكمية مطلوبة من الوصفة (factor = المطلوب ÷ outputQty).
+ *  الصافي = (qty + لكل متر × الطول) × factor
+ *  المسحوب = الصافي ÷ (1 − هالك%) + هالك ثابت لكل تشغيلة؛ ولو الوحدة وحدة عدّ بيتقرّب لأعلى لعدد صحيح (ADR 0070).
+ * `unit` اختياري: من غيره مفيش تقريب (للاستخدام النقي).
+ */
+export function lineNeed(line: Pick<BomLine, "qty" | "qtyPerMeter" | "scrapPct"> & { unit?: string; fixedScrapQty?: number }, factor: number, lengthM: number | null | undefined): { net: number; gross: number; issues: Array<"BAD_SCRAP" | "LENGTH_REQUIRED">; explain: NeedExplain } {
   const issues: Array<"BAD_SCRAP" | "LENGTH_REQUIRED"> = [];
   let base = line.qty;
-  if (line.qtyPerMeter !== null && line.qtyPerMeter !== 0) {
-    if (lengthM === null || lengthM === undefined || !(lengthM > 0)) issues.push("LENGTH_REQUIRED");
-    else base += line.qtyPerMeter * lengthM;
+  const usesLength = line.qtyPerMeter !== null && line.qtyPerMeter !== 0;
+  const lengthOk = lengthM !== null && lengthM !== undefined && lengthM > 0;
+  if (usesLength) {
+    if (!lengthOk) issues.push("LENGTH_REQUIRED");
+    else base += (line.qtyPerMeter as number) * (lengthM as number);
   }
   let scrap = line.scrapPct;
   if (!(scrap >= 0 && scrap <= MAX_SCRAP_PCT)) { issues.push("BAD_SCRAP"); scrap = 0; }
+  const fixed = line.fixedScrapQty !== undefined && line.fixedScrapQty > 0 ? line.fixedScrapQty : 0;
   const net = base * factor;
-  const gross = scrap > 0 ? net / (1 - scrap / 100) : net;
-  return { net: round3(net), gross: round3(gross), issues };
+  const variableGross = scrap > 0 ? net / (1 - scrap / 100) : net;
+  const rawGross = variableGross + fixed;
+  const countUnit = line.unit !== undefined && isCountUnit(line.unit);
+  const gross = countUnit ? ceilCount(rawGross) : round3(rawGross);
+  const roundedUp = countUnit && gross !== round3(rawGross);
+  return {
+    net: round3(net), gross, issues,
+    explain: { base: line.qty, perMeter: usesLength ? (line.qtyPerMeter as number) : null, lengthM: usesLength && lengthOk ? (lengthM as number) : null, factor: round3(factor), scrapPct: scrap, fixedScrapQty: fixed, roundedUp },
+  };
 }
 
 export function explodeBom(recipes: ReadonlyMap<number, BomRecipe>, rootRecipeId: number, opts: ExplodeOptions): Explosion {
@@ -106,13 +147,13 @@ export function explodeBom(recipes: ReadonlyMap<number, BomRecipe>, rootRecipeId
     const factor = needed / recipe.outputQty;
     for (const line of recipe.lines) {
       if (nodeCount >= maxNodes) { push({ code: "TOO_MANY_NODES", recipeId: recipe.id, lineId: line.id, name: line.name }); return; }
-      const need = lineNeed(line, factor, opts.lengthM);
+      const need = lineNeed(line, factor, opts.lengthM); // line فيه unit وfixedScrapQty
       for (const code of need.issues) push({ code, recipeId: recipe.id, lineId: line.id, name: line.name });
       nodeCount++;
       const node: TreeNode = {
         recipeId: line.childRecipeId, lineId: line.id, name: line.name, kind: line.isWip ? "wip_no_recipe" : "raw", unit: line.unit, depth,
         qty: need.gross, netQty: need.net, scrapPct: line.scrapPct > 0 && line.scrapPct <= MAX_SCRAP_PCT ? line.scrapPct : 0,
-        unitCostPiasters: line.unitCostPiasters, costPiasters: 0, children: [],
+        unitCostPiasters: line.unitCostPiasters, costPiasters: 0, explain: need.explain, children: [],
       };
       head.children.push(node);
       const child = line.childRecipeId !== null ? recipes.get(line.childRecipeId) : undefined;
@@ -203,3 +244,34 @@ export function recipeNeedsLength(
   return items.some((i) => i.qtyPerMeter !== null && Number(i.qtyPerMeter) > 0);
 }
 
+
+/** أدوار تشوف التكلفة (الشجرة وتكلفة الأمر المجمّدة). الباقي بيشوف الكميات من غير فلوس. */
+export const BOM_COST_ROLES: readonly string[] = ["chairman", "executive_manager", "production_manager", "production_controller", "purchasing_manager"];
+
+/** مشاكل بتخلّي التكلفة غير موثوقة (شجرة مقطوعة أو ناقصة). NO_COST/WIP_NO_RECIPE ملاحظات بتفضل في اللقطة والرقم بيتجمّد. */
+export const COST_BLOCKING_ISSUES: ReadonlySet<IssueCode> = new Set<IssueCode>(["UNKNOWN_RECIPE", "CYCLE", "LENGTH_REQUIRED", "TOO_DEEP", "TOO_MANY_NODES", "BAD_OUTPUT_QTY", "BAD_SCRAP"]);
+
+export interface FrozenExplosion {
+  qty: number;
+  lengthM: number | null;
+  rawTotals: Array<{ inventoryItemId: number | null; name: string; unit: string; qty: number }>;
+  issues: Array<{ code: IssueCode; name: string }>;
+  frozenAt: string;
+}
+
+/** لقطة تفكيك الأمر: كميات الخامات الخام بالطول والهالك وقت الإنشاء، من غير أي سعر (التكلفة في عمود منفصل بصلاحية). */
+export function freezeExplosion(e: Explosion, qty: number, lengthM: number | null, now: Date): { snapshot: FrozenExplosion; costPiasters: number | null } {
+  // أي مشكلة بتخلّي الشجرة ناقصة أو مقطوعة = تكلفة غير متاحة (null)، مش رقم ناقص متجمّد كأنه صح (ADR 0070)
+  const hasIssue = e.issues.some((i) => COST_BLOCKING_ISSUES.has(i.code));
+  return {
+    snapshot: {
+      qty,
+      lengthM,
+      rawTotals: e.rawTotals.map((r) => ({ inventoryItemId: r.inventoryItemId, name: r.name, unit: r.unit, qty: r.qty })),
+      issues: e.issues.map((i) => ({ code: i.code, name: i.name })),
+      frozenAt: now.toISOString(),
+    },
+    // تكلفة ناقصة (خامة من غير سعر) تفضل رقم، والملاحظة NO_COST في issues بتوضح؛ لو التفكيك نفسه باظ مفيش رقم.
+    costPiasters: hasIssue ? null : e.totalCostPiasters,
+  };
+}

@@ -20,6 +20,7 @@ import {
   productionWorkflowOrdersTable,
   createWorkflowOrderSchema,
   createInternalOrderSchema,
+  lengthMSchema,
   receiveOrderSchema,
   changeNeededBySchema,
   warehouseWorkflowActionSchema,
@@ -43,7 +44,8 @@ import { notifyPortalCustomer } from "../lib/portalNotifications";
 import { sendCustomerAlert } from "../lib/otpDelivery";
 import { logger } from "../lib/logger";
 import { applyStockMovement } from "../lib/stock";
-import { computeRequiredMaterialsForOrder, lengthRequirementError } from "../lib/materials";
+import { freezeOrderExplosion } from "../lib/bomGraph";
+import { computeRequiredMaterialsForOrder, lengthRequirementError, LENGTH_REQUIRED_MESSAGE } from "../lib/materials";
 import { PERMISSIONS } from "../lib/permissions";
 import { assertProductionTransition } from "../domain/production-status";
 import { checkMaterialsDecision } from "../lib/warehouseDecisionCore";
@@ -549,6 +551,8 @@ router.post(
         // صنف المخزون بفئة «وسيط» لازم يكون موجود قبل الإنتاج عشان الناتج يدخل مخزن تحت التشغيل
         await wipInventoryItemForRecipe(tx, recipe.id);
         const orderNumber = await generateInternalOrderNumber(tx);
+        // ADR 0069: لقطة مجمّدة لتفكيك الأمر (خامات بالطول والهالك) + تكلفته بالقروش، في نفس المعاملة
+        const frozen = await freezeOrderExplosion(tx, recipe.id, Number(data.qty), data.lengthM ? Number(data.lengthM) : null);
         const snapshot = buildProductionOrderSnapshot({
           productName: recipe.productName,
           bomRecipeId: recipe.id,
@@ -557,7 +561,7 @@ router.post(
           neededBy: data.neededBy,
           priority: data.priority,
           customerRequirement: { internal: "wip" },
-          bom: recipe,
+          bom: { ...recipe, frozenExplosion: frozen.snapshot },
           routing: routingForOrder,
         });
         const [inserted] = await tx
@@ -581,6 +585,7 @@ router.post(
             productName: recipe.productName,
             qty: data.qty,
             lengthM: data.lengthM ?? null,
+            frozenCostPiasters: frozen.costPiasters,
             unit: data.unit,
             bomRecipeId: recipe.id,
             customerName: "إنتاج داخلي (تحت التشغيل)",
@@ -726,6 +731,8 @@ router.post(
       // ✅ إنشاء الرقم + الصف في transaction واحدة مع advisory lock
       const order = await db.transaction(async (tx) => {
         const orderNumber = await generateWorkflowOrderNumber(tx);
+        // ADR 0069: لقطة مجمّدة لتفكيك الأمر (خامات بالطول والهالك) + تكلفته بالقروش، في نفس المعاملة
+        const frozen = await freezeOrderExplosion(tx, recipe.id, Number(data.qty), data.lengthM ? Number(data.lengthM) : null);
         const snapshot = buildProductionOrderSnapshot({
           productName: recipe.productName,
           bomRecipeId: recipe.id,
@@ -741,7 +748,7 @@ router.post(
             customerEmail: data.customerEmail || null,
             orderDetails: data.orderDetails ?? null,
           },
-          bom: recipe,
+          bom: { ...recipe, frozenExplosion: frozen.snapshot },
           routing: routingForOrder,
         });
         const [inserted] = await tx
@@ -763,6 +770,7 @@ router.post(
             productName: recipe.productName,
             qty: data.qty,
             lengthM: data.lengthM ?? null,
+            frozenCostPiasters: frozen.costPiasters,
             unit: data.unit,
             bomRecipeId: data.bomRecipeId,
             salesOrderId: data.salesOrderId ?? null,
@@ -911,6 +919,64 @@ router.patch(
   },
 );
 
+// PATCH /production-workflow/:id/length — تحديد/تعديل طول المنتج على أمر لسه ما اتجهزتش خاماته (ADR 0071)
+// الأمر اللي من غير طول لوصفة فيها مكوّن بالمتر بيتمنع من الاستلام (409 LENGTH_REQUIRED)، فلازم يبقى فيه مسار يصلّحه.
+// ما بنلمسش لقطة المنتج المجمّدة (hash)؛ بنحدّث الطول والتكلفة المجمّدة بس، والتغيير نفسه بيتسجّل في سجل التدقيق.
+const LENGTH_EDITABLE_STATUSES = new Set(["new", "awaiting_operations_claim", "claimed", "pending_supervisor"]);
+router.patch(
+  "/production-workflow/:id/length",
+  requireAuth,
+  requireRole("production_manager", "operations_manager", "executive_manager", "chairman"),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = parseIdParam(req.params.id, res);
+      if (id === null) return;
+      const data = z.object({ lengthM: lengthMSchema }).parse(req.body);
+      const user = req.user!;
+      const result = await db.transaction(async (tx) => {
+        const [order] = await tx
+          .select()
+          .from(productionWorkflowOrdersTable)
+          .where(eq(productionWorkflowOrdersTable.id, id))
+          .for("update")
+          .limit(1);
+        if (!order) return { code: 404 as const };
+        if (!LENGTH_EDITABLE_STATUSES.has(order.workflowStatus) || !order.bomRecipeId) return { code: 409 as const, status: order.workflowStatus };
+        const frozen = await freezeOrderExplosion(tx, order.bomRecipeId, Number(order.qty), Number(data.lengthM));
+        const [updated] = await tx
+          .update(productionWorkflowOrdersTable)
+          .set({ lengthM: data.lengthM, frozenCostPiasters: frozen.costPiasters, updatedAt: new Date() })
+          .where(eq(productionWorkflowOrdersTable.id, id))
+          .returning();
+        await writeAuditEvent({
+          actorUserId: user.userId,
+          actorName: user.username,
+          actionKey: "production.order.length_set",
+          resourceType: "production_workflow_order",
+          resourceId: id,
+          beforeData: { lengthM: order.lengthM },
+          afterData: { lengthM: data.lengthM, frozenCostPiasters: frozen.costPiasters },
+          ipAddress: req.ip,
+          userAgent: req.get("user-agent"),
+          executor: tx,
+        });
+        return { code: 200 as const, order: updated };
+      });
+      if (result.code === 404) {
+        res.status(404).json({ error: { message: "الأمر غير موجود" } });
+        return;
+      }
+      if (result.code === 409) {
+        res.status(409).json({ error: { message: `لا يمكن تعديل الطول — حالة الأمر: "${workflowStatusLabel(result.status)}" (التعديل قبل تجهيز الخامات فقط)` } });
+        return;
+      }
+      res.json(result.order);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 // PATCH /production-workflow/:id/receive — استلام مدير الإنتاج: يعيّن الفريق ويرسل تلقائيًا لمدير المخازن
 router.patch(
   "/production-workflow/:id/receive",
@@ -985,6 +1051,11 @@ router.patch(
         Number(existing.qty),
         existing.lengthM === null || existing.lengthM === undefined ? null : Number(existing.lengthM),
       );
+      // ADR 0070: أمر قديم (أو من غير طول) لوصفة فيها مكوّن بالمتر: ماينفعش يتصرف له خامات بكميات ناقصة
+      if (requiredMaterials.some((m) => m.lengthMissing)) {
+        res.status(409).json({ error: { code: "LENGTH_REQUIRED", message: LENGTH_REQUIRED_MESSAGE } });
+        return;
+      }
 
       const updated = await db.transaction(async (tx) => {
         const locked = await lockWorkflowOrder(tx, id);

@@ -5,11 +5,22 @@ import { api } from "../admin/api";
 import { t } from "../copy";
 import { Button, DataTable, EmptyState, Field, InlineAlert, Input, Stat, StatusPill, type Column } from "../design/components";
 import { formatMoney, formatNumber } from "../lib/format";
-import { countKinds, explosionError, explosionPath, hasBlocking, ISSUE_COPY, type ExplosionDto, type RawTotalDto, type TreeNodeDto } from "./bomTreeCore";
+import { countKinds, explainParts, explosionError, explosionPath, hasBlocking, ISSUE_COPY, type ExplosionDto, type RawTotalDto, type TreeNodeDto } from "./bomTreeCore";
 import { joinNames, piastersToEgp } from "./recipesCore";
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 const egp = (p: number) => formatMoney(Number(piastersToEgp(p)));
+
+function Why({ n }: { n: TreeNodeDto }) {
+  if (!n.explain) return null;
+  const parts = explainParts(n.explain);
+  return (
+    <details class="bom-why">
+      <summary>{t("bom.why.title")}</summary>
+      <p class="eng-muted">{parts.map((p, i) => <span key={p.key}>{i ? " " : ""}{t(p.key, Object.fromEntries(Object.entries(p.params).map(([k, v]) => [k, typeof v === "number" ? formatNumber(v) : v])))}</span>)}</p>
+    </details>
+  );
+}
 
 function Node({ n, costVisible }: { n: TreeNodeDto; costVisible: boolean }) {
   const label = (
@@ -20,6 +31,7 @@ function Node({ n, costVisible }: { n: TreeNodeDto; costVisible: boolean }) {
       {n.kind === "wip" ? <StatusPill tone="info">{t("bom.tree.wip")}</StatusPill> : null}
       {n.kind === "wip_no_recipe" ? <StatusPill tone="warn">{t("bom.tree.noRecipe")}</StatusPill> : null}
       {costVisible ? <span class="bom-node__cost"> {egp(n.costPiasters)}</span> : null}
+      <Why n={n} />
     </span>
   );
   if (!n.children.length) return <li class="bom-leaf">{label}</li>;

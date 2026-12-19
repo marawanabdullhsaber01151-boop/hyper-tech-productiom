@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canEditNeededBy, canViewOrders, partialQtyError, stageIndex, countByStatus, createError, groupOf, isOverdue, isWaitingForRole, leastLoaded, orderActions, receiveError } from "./orderRules";
+import { canSetLength, canEditNeededBy, canViewOrders, partialQtyError, stageIndex, countByStatus, createError, groupOf, isOverdue, isWaitingForRole, leastLoaded, orderActions, receiveError } from "./orderRules";
 
 describe("إجراءات أمر الإنتاج حسب الدور والحالة", () => {
   it("الاستلام عند claimed لمدير الإنتاج بس (مش new)", () => {
@@ -124,5 +124,15 @@ describe("حسابات مساعدة", () => {
     expect(isWaitingForRole("storekeeper", "materials_requested")).toBe(true);
     expect(isWaitingForRole("storekeeper", "delivery_pending_warehouse")).toBe(true);
     expect(isWaitingForRole("storekeeper", "claimed")).toBe(false);
+  });
+});
+
+describe("تحديد طول الأمر (ADR 0071)", () => {
+  it("الأدوار المسموحة والحالات المبكرة بس", () => {
+    expect(canSetLength("production_manager", { workflowStatus: "claimed" })).toBe(true);
+    expect(canSetLength("chairman", { workflowStatus: "new" })).toBe(true);
+    expect(canSetLength("sales_manager", { workflowStatus: "claimed" })).toBe(false);
+    expect(canSetLength("production_manager", { workflowStatus: "materials_requested" })).toBe(false);
+    expect(canSetLength("production_manager", { workflowStatus: "completed" })).toBe(false);
   });
 });

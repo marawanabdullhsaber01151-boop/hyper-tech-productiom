@@ -6,6 +6,7 @@ import { useQuery } from "../api/hooks";
 import { t, type CopyKey } from "../copy";
 import { Button, Dialog, Field, InlineAlert, Input, Select, Textarea } from "../design/components";
 import { ORDER_PRIORITIES, cairoToday, internalOrderError } from "./orderRules";
+import { normalizeNumber } from "./recipesCore";
 
 interface Recipe { id: number; productName: string; productCode: string | null }
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -27,7 +28,7 @@ export function InternalOrderDialog({ onClose, onDone, initial }: { onClose: () 
   const err = internalOrderError({ recipeId, qty, neededBy });
   const save = async () => {
     const ok = await act.run(async () => {
-      await api.post<unknown>("/production-workflow/internal", { bomRecipeId: Number(recipeId), qty: qty.trim(), lengthM: lengthM.trim() || undefined, unit: unit.trim() || t("prd.ord.n.unitDefault"), neededBy, priority, notes: notes.trim() || undefined });
+      await api.post<unknown>("/production-workflow/internal", { bomRecipeId: Number(recipeId), qty: qty.trim(), lengthM: normalizeNumber(lengthM) || undefined, unit: unit.trim() || t("prd.ord.n.unitDefault"), neededBy, priority, notes: notes.trim() || undefined });
       return true;
     }, t("prd.wip.done"));
     if (ok) await onDone();

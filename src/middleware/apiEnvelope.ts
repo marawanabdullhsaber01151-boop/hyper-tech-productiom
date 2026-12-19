@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { stripFrozenCostUnlessAllowed } from "../lib/fieldMasking";
 
 const statusCodes: Record<number, string> = {
   400: "BAD_REQUEST",
@@ -59,15 +60,17 @@ export function apiEnvelope(req: Request, res: Response, next: NextFunction) {
       });
     }
 
+    // ADR 0069: تكلفة الأمر المجمّدة لأدوار التكلفة بس، على كل المسارات
+    const safe = stripFrozenCostUnlessAllowed(payload, (req as { user?: { role?: string } }).user?.role ?? "");
     if (
-      payload &&
-      typeof payload === "object" &&
-      ("data" in payload || "error" in payload)
+      safe &&
+      typeof safe === "object" &&
+      ("data" in safe || "error" in safe)
     ) {
-      return originalJson(payload);
+      return originalJson(safe);
     }
     return originalJson({
-      data: payload,
+      data: safe,
       ...(correlationId ? { meta: { correlationId } } : {}),
     });
   }) as Response["json"];

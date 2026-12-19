@@ -1,3 +1,4 @@
+import { BOM_COST_ROLES } from "./bomExplosionCore";
 export const FIELD_VISIBILITY: Record<string, Record<string, readonly string[]>> = {
   inventory_items: {
     unitPrice: ["chairman", "executive_manager", "hr", "hr_manager", "warehouse_manager", "storekeeper"],
@@ -94,4 +95,32 @@ export function maskDashboardPayload<T extends { inventory?: Record<string, unkn
     }
   }
   return { ...payload, inventory, sales };
+}
+
+/**
+ * ADR 0069: تكلفة الأمر المجمّدة بتتشال من أي رد لدور مش في أدوار التكلفة. بتتطبق في apiEnvelope (حدود تسلسل الرد لكل المسارات،
+ * مش اختيار الواجهة ولا مسار بعينه). نسخ-عند-الكتابة: لو مفيش الحقل بترجع نفس الكائن من غير نسخ.
+ */
+export function stripFrozenCostUnlessAllowed<T>(payload: T, userRole: string, allowedRoles: readonly string[] = BOM_COST_ROLES): T {
+  if (allowedRoles.includes(userRole)) return payload;
+  const visit = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      let out: unknown[] | null = null;
+      value.forEach((v, i) => {
+        const r = visit(v);
+        if (r !== v) { out ??= [...value]; out[i] = r; }
+      });
+      return out ?? value;
+    }
+    if (!value || typeof value !== "object" || value instanceof Date) return value;
+    const obj = value as Record<string, unknown>;
+    let out: Record<string, unknown> | null = null;
+    if ("frozenCostPiasters" in obj) { out = { ...obj }; delete out.frozenCostPiasters; }
+    for (const [k, v] of Object.entries(obj)) {
+      const r = visit(v);
+      if (r !== v) { out ??= { ...obj }; out[k] = r; }
+    }
+    return out ?? value;
+  };
+  return visit(payload) as T;
 }

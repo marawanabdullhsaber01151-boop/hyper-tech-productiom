@@ -31,7 +31,7 @@ import { assertImageDataUrlOk, nextSecondarySortOrder } from "../lib/productImag
 import { z } from "zod";
 import { KIND_CHANGE_MESSAGE, isRecipeItemType, isWipType, kindChangeBlocked } from "../lib/wipCore";
 import { assertNoBomCycle, loadBomGraph } from "../lib/bomGraph";
-import { explodeBom } from "../lib/bomExplosionCore";
+import { BOM_COST_ROLES, explodeBom } from "../lib/bomExplosionCore";
 import { ensureWipInventoryItem } from "../lib/wipItems";
 
 const router = Router();
@@ -304,7 +304,6 @@ router.get(
 );
 
 // ADR 0067 — أدوار تشوف التكلفة في الشجرة (الباقي بيشوف الكميات من غير فلوس).
-const BOM_COST_ROLES: readonly string[] = ["chairman", "executive_manager", "production_manager", "production_controller", "purchasing_manager"];
 
 const explosionQuery = z.object({
   qty: z.string().trim().regex(/^\d{1,9}(\.\d{1,3})?$/).optional(),

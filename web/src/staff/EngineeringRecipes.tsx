@@ -269,11 +269,12 @@ function ItemDialog({ recipeId, row, lookups, onClose, onDone }: { recipeId: num
     unit: row?.unit ?? "",
     unitCost: row && Number(row.unitCost) > 0 ? String(Number(row.unitCost)) : "",
     scrapPct: row && Number(row.scrapPct ?? 0) > 0 ? String(Number(row.scrapPct)) : "",
+    scrapFixedQty: row && Number(row.scrapFixedQty ?? 0) > 0 ? String(Number(row.scrapFixedQty)) : "",
     qtyPerMeter: row?.qtyPerMeter ? String(Number(row.qtyPerMeter)) : "",
     isFeatured: row?.isFeatured ?? false,
     featuredImageData: row?.featuredImageData ?? (null as string | null),
   });
-  const set = (k: "materialName" | "qty" | "unit" | "unitCost" | "scrapPct" | "qtyPerMeter") => (e: Event) => setF({ ...f, [k]: val(e) });
+  const set = (k: "materialName" | "qty" | "unit" | "unitCost" | "scrapPct" | "scrapFixedQty" | "qtyPerMeter") => (e: Event) => setF({ ...f, [k]: val(e) });
   const err = itemError(f);
   const pickInventory = (e: Event) => {
     const id = val(e);
@@ -307,9 +308,10 @@ function ItemDialog({ recipeId, row, lookups, onClose, onDone }: { recipeId: num
         </Field>
         <Field label={t("rcp.i.f.name")} required={!f.inventoryItemId}><Input value={f.materialName} maxLength={180} onInput={set("materialName")} /></Field>
         <Field label={t("rcp.i.f.qty")} required error={f.qty && err === "qty" ? t("rcp.i.err.qty") : undefined} hint={t("rcp.i.f.qtyHint")}><Input inputMode="decimal" value={f.qty} onInput={set("qty")} /></Field>
-        <Field label={t("rcp.i.f.unit")} required error={f.unit.length > 20 ? t("rcp.i.err.unit") : undefined}><Input value={f.unit} maxLength={20} onInput={set("unit")} /></Field>
+        <Field label={t("rcp.i.f.unit")} hint={t("rcp.i.f.unitHint")} required error={f.unit.length > 20 ? t("rcp.i.err.unit") : undefined}><Input value={f.unit} maxLength={20} onInput={set("unit")} /></Field>
         <Field label={t("rcp.i.f.cost")} error={err === "unitCost" ? t("rcp.i.err.cost") : undefined}><Input inputMode="decimal" value={f.unitCost} onInput={set("unitCost")} /></Field>
         <Field label={t("rcp.i.f.scrap")} hint={t("rcp.i.f.scrapHint")} error={err === "scrapPct" ? t("rcp.i.err.scrap") : undefined}><Input inputMode="decimal" value={f.scrapPct} onInput={set("scrapPct")} /></Field>
+        <Field label={t("rcp.i.f.scrapFixed")} hint={t("rcp.i.f.scrapFixedHint")} error={err === "scrapFixedQty" ? t("rcp.i.err.scrapFixed") : undefined}><Input inputMode="decimal" value={f.scrapFixedQty} onInput={set("scrapFixedQty")} /></Field>
         <Field label={t("rcp.i.f.perMeter")} hint={t("rcp.i.f.perMeterHint")} error={err === "qtyPerMeter" ? t("rcp.i.err.perMeter") : undefined}><Input inputMode="decimal" value={f.qtyPerMeter} onInput={set("qtyPerMeter")} /></Field>
         <Checkbox label={t("rcp.i.f.featured")} checked={f.isFeatured} onChange={(e) => setF({ ...f, isFeatured: chk(e) })} />
         {f.isFeatured ? (

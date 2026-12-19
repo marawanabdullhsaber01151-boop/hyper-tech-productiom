@@ -707,6 +707,53 @@ const DEFS: CheckDef[] = [
     },
   },
   {
+    id: "orders_length_missing",
+    group: "stock",
+    title: "أمر إنتاج شغّال لوصفة فيها مكوّن بالمتر ومن غير طول",
+    run: async () => {
+      // ADR 0071: الأمر ده خاماته بتتحسب ناقصة واستلامه بيترفض. غالبًا الوصفة اتضاف لها مكوّن بالمتر بعد إنشاء الأمر.
+      const r = await rows<{ order_number: string }>(sql`
+        SELECT o.order_number
+        FROM production_workflow_orders o
+        WHERE o.length_m IS NULL
+          AND o.workflow_status NOT IN ('completed','delivered_customer','delivered_warehouse','cancelled')
+          AND EXISTS (SELECT 1 FROM bom_recipe_items i WHERE i.recipe_id = o.bom_recipe_id AND i.qty_per_meter > 0)
+        ORDER BY o.created_at DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل أمر شغّال لوصفة بالمتر ليه طول." };
+      return {
+        status: "warn",
+        message: `${r.length} أمر شغّال من غير طول لوصفة فيها مكوّن بالمتر، فخاماته ناقصة ومش هيتسلّم للمخزن.`,
+        action: "افتح الأمر وحدد الطول (قبل استلام المدير).",
+        count: r.length,
+        examples: r.slice(0, 5).map((x) => x.order_number),
+        href: "/v2/staff/production",
+      };
+    },
+  },
+  {
+    id: "orders_frozen_cost_unavailable",
+    group: "stock",
+    title: "أمر اتجمّدت له لقطة من غير تكلفة (شجرة ناقصة أو مقطوعة)",
+    run: async () => {
+      const r = await rows<{ order_number: string }>(sql`
+        SELECT order_number
+        FROM production_workflow_orders
+        WHERE frozen_cost_piasters IS NULL
+          AND bom_snapshot -> 'frozenExplosion' IS NOT NULL
+          AND workflow_status NOT IN ('completed','delivered_customer','delivered_warehouse','cancelled')
+        ORDER BY created_at DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل أمر شغّال ليه تكلفة مجمّدة." };
+      return {
+        status: "warn",
+        message: `${r.length} أمر شغّال من غير تكلفة مجمّدة لأن شجرة وصفته كانت ناقصة أو مقطوعة وقت الإنشاء.`,
+        action: "راجع شجرة الوصفة (وسيط من غير وصفة، عمق زيادة، ناتج صفر) وصلّحها.",
+        count: r.length,
+        examples: r.slice(0, 5).map((x) => x.order_number),
+        href: "/v2/staff/engineering",
+      };
+    },
+  },
+  {
     id: "produced_without_deduction",
     group: "stock",
     title: "أمر دخل الإنتاج من غير أي خصم خامات",

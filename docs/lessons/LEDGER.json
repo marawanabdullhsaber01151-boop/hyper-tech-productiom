@@ -141,6 +141,50 @@
         "lineNeed",
         "recipeNeedsLength"
       ]
+    },
+    {
+      "id": "L12",
+      "title": "عمود تكلفة جديد على جدول بيتقرأ بـselect() كامل كان هيتسرّب لأدوار ماتشوفش الأسعار",
+      "rule": "أي عمود مالي حساس يتشال في حدود تسلسل الرد لكل المسارات (apiEnvelope)، مش في مسار بعينه، والتكلفة مش بتتخزن جوه لقطة JSON عامة",
+      "test": "src/orderFrozenCost.regression.test.ts",
+      "ref": "ADR 0069; OWASP API3:2023 Broken Object Property Level Authorization",
+      "severity": "high",
+      "date": "2026-12-18",
+      "guards": [
+        "stripFrozenCostUnlessAllowed",
+        "freezeExplosion",
+        "frozenCostPiasters"
+      ]
+    },
+    {
+      "id": "L13",
+      "title": "فحص الدورة كان بيعدّي معاملتين متزامنتين، وأمر من غير طول كان بيحسب الخامات ناقصة بصمت، والقطع كانت بتتسحب بكسور، والتكلفة بتتجمّد على شجرة مقطوعة",
+      "rule": "أي فحص «لا يوجد» على رسم متشارك يتسلسل بقفل استشاري قبل القراءة؛ أي كمية ناقصة بسبب مدخل مفقود تتعلّم وتمنع التنفيذ بدل ما تتحسب أقل؛ وحدات العدّ بتتقرّب لأعلى؛ والرقم المالي ما بيتجمّدش لو الحساب اتقطع",
+      "test": "src/bomHardening.regression.test.ts",
+      "ref": "ADR 0070; توم لين، pgsql-sql «Avoiding cycles in a directed graph»؛ SAP/Dynamics 365 (constant vs variable scrap)؛ ERPNext (count UOM process loss)",
+      "severity": "high",
+      "date": "2026-12-18",
+      "guards": [
+        "pg_advisory_xact_lock",
+        "lengthMissing",
+        "COST_BLOCKING_ISSUES",
+        "isCountUnit"
+      ]
+    },
+    {
+      "id": "L14",
+      "title": "منع الاستلام بـ409 من غير مسار يصلّح السبب كان هيسيب أمر عالق، والـFK من غير فهرس بيعمل مسح كامل",
+      "rule": "أي حارس بيرفض تقدّم لازم يكون معاه مسار تصحيح مسجّل ومتحصّن (دور + قفل + حالات + تدقيق) وفحص صحة بيكشف العالقين؛ وأي FK بنقرأ ونحذف بيه عليه فهرس",
+      "test": "src/orderLengthRoute.regression.test.ts",
+      "ref": "ADR 0071; Google SRE (الإجراء التصحيحي جزء من الحارس)؛ PostgreSQL docs «Indexes on foreign keys»",
+      "severity": "medium",
+      "date": "2026-12-18",
+      "guards": [
+        "LENGTH_EDITABLE_STATUSES",
+        "production.order.length_set",
+        "orders_length_missing",
+        "bom_recipe_items_recipe_idx"
+      ]
     }
   ]
 }

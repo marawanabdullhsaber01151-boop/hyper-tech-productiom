@@ -1,9 +1,9 @@
 /** @format */
 // تحميل رسم قوائم المواد من القاعدة + حراسة الدورة (ADR 0067). المنطق الحسابي في bomExplosionCore.ts (نقي).
 // ربط المكوّن الوسيط بوصفته: صنف مخزون فئته «وسيط» ← صنفه في البيانات الأساسية ← أحدث وصفة فعّالة (وإلا أحدث وصفة) لنفس الصنف.
-import { inArray } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { db, bomRecipesTable, bomRecipeItemsTable, inventoryItemsTable } from "../db";
-import { cycleIfLinked, findCycle, piastersOf, type BomLine, type BomRecipe, type RecipeGraph } from "./bomExplosionCore";
+import { cycleIfLinked, explodeBom, findCycle, freezeExplosion, piastersOf, type BomLine, type BomRecipe, type RecipeGraph } from "./bomExplosionCore";
 import { WIP_INVENTORY_CATEGORY } from "./wipCore";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -55,7 +55,7 @@ export async function loadBomGraph(executor: Exec = db): Promise<LoadedBom> {
     if (cost <= 0 && iv?.avgCost != null) cost = Math.round(num(iv.avgCost) * 100);
     const line: BomLine = {
       id: it.id, name: it.materialName, inventoryItemId: it.inventoryItemId, qty: num(it.qty), unit: it.unit,
-      unitCostPiasters: cost, scrapPct: num(it.scrapPct), qtyPerMeter: it.qtyPerMeter === null ? null : num(it.qtyPerMeter),
+      unitCostPiasters: cost, scrapPct: num(it.scrapPct), fixedScrapQty: num(it.scrapFixedQty), qtyPerMeter: it.qtyPerMeter === null ? null : num(it.qtyPerMeter),
       childRecipeId, isWip,
     };
     const arr = linesByRecipe.get(it.recipeId) ?? [];
@@ -79,10 +79,24 @@ export async function loadBomGraph(executor: Exec = db): Promise<LoadedBom> {
 export const BOM_CYCLE_MESSAGE = "الوصفة دي هتعمل دورة: منتج وسيط بيدخل في نفسه (مباشرة أو من خلال وسيط تاني). شيل المكوّن اللي بيقفل الدورة.";
 
 /** بعد أي تعديل على وصفات أو مكوّناتها جوه نفس المعاملة: لو الرسم فيه دورة، نرمي 409 فالمعاملة كلها ترجع. */
+/** مفتاح القفل الاستشاري لرسم الوصفات (ثابت، رقم اعتباطي مميّز). */
+export const BOM_GRAPH_LOCK_KEY = 726_410_001;
+
 export async function assertNoBomCycle(tx: Exec): Promise<void> {
+  // سباق الدورات: معاملتين كل واحدة بتضيف حرف واحد من دورة (أ←ب وب←أ) مش هتشوف بعض قبل الـcommit، فالاتنين بيعدّوا الفحص.
+  // قفل الصفوف مش كفاية (مفيش صفوف موجودة نقفلها) — توصية توم لين (pgsql-sql): نسلسل المعاملات اللي بتعدّل الرسم.
+  // القفل بيتمسك لحد نهاية المعاملة، والتحميل بعده (استعلام جديد في READ COMMITTED) بيشوف آخر ما اتسجّل.
+  await (tx as unknown as typeof db).execute(sql`select pg_advisory_xact_lock(${BOM_GRAPH_LOCK_KEY})`);
   const { graph } = await loadBomGraph(tx);
   const cycle = findCycle(graph as RecipeGraph);
   if (cycle) throw Object.assign(new Error(BOM_CYCLE_MESSAGE), { status: 409, code: "BOM_CYCLE", cycle });
 }
 
 export { cycleIfLinked };
+
+/** لقطة مجمّدة لتفكيك أمر إنتاج (ADR 0068): بتتحسب جوه نفس معاملة إنشاء الأمر. */
+export async function freezeOrderExplosion(executor: Exec, recipeId: number, qty: number, lengthM: number | null) {
+  const { recipes } = await loadBomGraph(executor);
+  const e = explodeBom(recipes, recipeId, { qty, lengthM });
+  return freezeExplosion(e, qty, lengthM, new Date());
+}

@@ -86,6 +86,8 @@ export const bomRecipeItemsTable = pgTable("bom_recipe_items", {
   featuredImageData: text("featured_image_data"),
   // ADR 0067: نسبة الهالك (0..90) وكمية إضافية لكل متر طول. الشجرة والتكلفة بيستخدموهم؛ أوامر الإنتاج لسه بـqty بس.
   scrapPct: numeric("scrap_pct", { precision: 5, scale: 2 }).notNull().default("0"),
+  // ADR 0070: هالك ثابت لكل تشغيلة (بوحدة المكوّن)، بيتضاف مرة واحدة فوق الهالك المتغيّر
+  scrapFixedQty: numeric("scrap_fixed_qty", { precision: 12, scale: 3 }).notNull().default("0"),
   qtyPerMeter: numeric("qty_per_meter", { precision: 12, scale: 3 }),
 });
 
@@ -108,6 +110,12 @@ export const bomPerMeterString = z
   .string()
   .trim()
   .regex(/^\d{1,9}(\.\d{1,3})?$/, "الكمية لكل متر رقم موجب بحد أقصى 3 أرقام بعد الفاصلة");
+
+/** هالك ثابت لكل تشغيلة: كمية غير سالبة بحد أقصى 3 خانات عشرية. */
+export const bomFixedScrapString = z
+  .string()
+  .trim()
+  .regex(/^\d{1,9}(\.\d{1,3})?$/, "الهالك الثابت رقم موجب بحد أقصى 3 أرقام بعد الفاصلة");
 
 /** مبلغ غير سالب بحد أقصى خانتين عشريتين (زي numeric(12,2)). */
 export const bomMoneyString = z
@@ -139,6 +147,7 @@ export const insertBomRecipeItemSchema = z.object({
   unit: z.string().trim().min(1, "الوحدة مطلوبة").default("pcs"),
   unitCost: bomMoneyString.optional().default("0"),
   scrapPct: bomScrapString.optional(),
+  scrapFixedQty: bomFixedScrapString.optional(),
   qtyPerMeter: bomPerMeterString.optional().nullable(),
   // Phase 3: featured-on-portal flag + its optional image (base64 data URL,
   // same storage approach and 2MB cap as product images — see

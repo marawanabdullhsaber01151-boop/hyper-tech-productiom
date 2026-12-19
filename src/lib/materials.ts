@@ -93,6 +93,8 @@ export type RequiredMaterial = {
   unit: string;
   availableQty: string;
   sufficient: boolean;
+  /** الوصفة فيها مكوّن بالمتر والأمر من غير طول: الكمية دي ناقصة وماينفعش تتصرف (ADR 0070). */
+  lengthMissing?: boolean;
 };
 
 /**
@@ -126,16 +128,20 @@ export async function computeRequiredMaterialsForOrder(
     .filter((i) => i.inventoryItemId !== null)
     .map((i) => {
       const inv = invById.get(i.inventoryItemId!);
-      // ADR 0068: الصافي = (qty + لكل متر × الطول) × المعامل، والمسحوب = الصافي ÷ (1 − هالك%)
-      const requestedQty = lineNeed(
+      // ADR 0068/0070: الصافي = (qty + لكل متر × الطول) × المعامل، المسحوب = الصافي ÷ (1 − هالك%) + هالك ثابت، وتقريب لأعلى لوحدات العدّ
+      const need = lineNeed(
         {
           qty: Number(i.qty),
           qtyPerMeter: i.qtyPerMeter === null ? null : Number(i.qtyPerMeter),
           scrapPct: Number(i.scrapPct ?? 0),
+          fixedScrapQty: Number(i.scrapFixedQty ?? 0),
+          unit: i.unit,
         },
         scale,
         lengthM ?? null,
-      ).gross;
+      );
+      const requestedQty = need.gross;
+      const lengthMissing = need.issues.includes("LENGTH_REQUIRED");
       const availableQty = inv ? Number(inv.qty) : 0;
       return {
         inventoryItemId: i.inventoryItemId!,
@@ -143,7 +149,9 @@ export async function computeRequiredMaterialsForOrder(
         requestedQty: requestedQty.toFixed(3),
         unit: i.unit,
         availableQty: availableQty.toFixed(3),
-        sufficient: availableQty >= requestedQty,
+        // أمر من غير طول لوصفة فيها مكوّن بالمتر: الكمية ناقصة فمش كفاية أبدًا (بدل ما تتحسب أقل في صمت)
+        sufficient: !lengthMissing && availableQty >= requestedQty,
+        ...(lengthMissing ? { lengthMissing: true } : {}),
       };
     });
 }

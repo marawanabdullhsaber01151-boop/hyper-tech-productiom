@@ -7,7 +7,22 @@ import { normalizeNumber } from "./recipesCore";
 export type TreeKind = "product" | "wip" | "wip_no_recipe" | "raw";
 export interface TreeNodeDto {
   recipeId: number | null; lineId: number | null; name: string; kind: TreeKind; unit: string; depth: number;
-  qty: number; netQty: number; scrapPct: number; unitCostPiasters: number; costPiasters: number; children: TreeNodeDto[];
+  qty: number; netQty: number; scrapPct: number; unitCostPiasters: number; costPiasters: number; explain?: ExplainDto; children: TreeNodeDto[];
+}
+/** «ليه الرقم ده؟» (R3): مكوّنات الحساب من السيرفر. */
+export interface ExplainDto { base: number; perMeter: number | null; lengthM: number | null; factor: number; scrapPct: number; fixedScrapQty: number; roundedUp: boolean }
+
+export interface WhyPart { key: CopyKey; params: Record<string, string | number> }
+/** أجزاء الشرح بالترتيب: الثابت (+ لكل متر × الطول) ← × المعامل ← ÷ (1 − هالك) ← + هالك ثابت ← تقريب. الأرقام بتتنسّق في الواجهة. */
+export function explainParts(x: ExplainDto): WhyPart[] {
+  const parts: WhyPart[] = [];
+  if (x.perMeter !== null && x.lengthM !== null) parts.push({ key: "bom.why.baseMeter", params: { n: x.base, m: x.perMeter, l: x.lengthM } });
+  else parts.push({ key: "bom.why.base", params: { n: x.base } });
+  parts.push({ key: "bom.why.factor", params: { f: x.factor } });
+  if (x.scrapPct > 0) parts.push({ key: "bom.why.scrap", params: { p: x.scrapPct } });
+  if (x.fixedScrapQty > 0) parts.push({ key: "bom.why.fixed", params: { n: x.fixedScrapQty } });
+  if (x.roundedUp) parts.push({ key: "bom.why.ceil", params: {} });
+  return parts;
 }
 export type IssueCode = "CYCLE" | "TOO_DEEP" | "TOO_MANY_NODES" | "WIP_NO_RECIPE" | "NO_COST" | "BAD_SCRAP" | "LENGTH_REQUIRED" | "UNKNOWN_RECIPE" | "BAD_OUTPUT_QTY";
 export interface IssueDto { code: IssueCode; recipeId: number | null; lineId: number | null; name: string }
@@ -23,7 +38,7 @@ export const ISSUE_COPY: Record<IssueCode, CopyKey> = {
 };
 
 /** مشاكل بتخلي التكلفة أو الكميات ناقصة/غلط (أحمر)، والباقي تنبيه. */
-export const BLOCKING_ISSUES: ReadonlySet<IssueCode> = new Set(["CYCLE", "UNKNOWN_RECIPE", "BAD_OUTPUT_QTY", "TOO_MANY_NODES", "TOO_DEEP"]);
+export const BLOCKING_ISSUES: ReadonlySet<IssueCode> = new Set(["CYCLE", "UNKNOWN_RECIPE", "BAD_OUTPUT_QTY", "TOO_MANY_NODES", "TOO_DEEP", "LENGTH_REQUIRED", "BAD_SCRAP"]);
 
 export type QueryError = "qty" | "length" | null;
 const isQty = (s: string) => /^\d{1,9}(\.\d{1,3})?$/.test(s) && Number(s) > 0;
