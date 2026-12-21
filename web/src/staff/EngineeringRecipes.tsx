@@ -14,7 +14,7 @@ import {
   type RecipeFilter, type RecipeImage, type RecipeItemRow, type RecipeRow,
 } from "./recipesCore";
 
-interface RecipeLookups { products: { id: number; code: string; name: string; itemType?: string }[]; inventory: { id: number; code: string | null; name: string; unit: string | null }[]; loading?: boolean }
+interface RecipeLookups { products: { id: number; code: string; name: string; itemType?: string; baseUnit?: string }[]; inventory: { id: number; code: string | null; name: string; unit: string | null }[]; loading?: boolean }
 interface RecipeDetail extends RecipeRow { items: RecipeItemRow[]; images: RecipeImage[] }
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -126,7 +126,6 @@ function RecipeDetailPanel({ id, canEdit, lookups, onChanged, onGone }: { id: nu
         <Stat label={t("rcp.d.out")} value={formatNumber(Number(r.outputQty))} />
         <Stat label={t("rcp.d.batchCost")} value={formatMoney(Number(piastersToEgp(cost.batchPiasters)))} hint={cost.unpriced ? t("rcp.d.unpriced", { n: cost.unpriced }) : undefined} />
         <Stat label={t("rcp.d.unitCost")} value={formatMoney(Number(piastersToEgp(cost.unitPiasters)))} />
-        <Stat label={t("rcp.d.refPrice")} value={r.referencePrice ? formatMoney(Number(r.referencePrice)) : t("rcp.d.none")} />
       </div>
       {r.description ? <p class="eng-muted">{r.description}</p> : null}
 
@@ -225,13 +224,13 @@ function RecipeDialog({ recipe, lookups, onClose, onDone }: { recipe?: RecipeDet
     foundationItemId: recipe?.foundationItemId ? String(recipe.foundationItemId) : "",
     description: recipe?.description ?? "",
     outputQty: recipe ? String(Number(recipe.outputQty)) : "1",
-    referencePrice: recipe?.referencePrice ? String(Number(recipe.referencePrice)) : "",
-    expectedDays: recipe?.expectedProductionDays ? String(recipe.expectedProductionDays) : "",
   });
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: val(e) });
   // وصفة قديمة من غير ربط: التعديل بيسمح بربطها بمنتج تام، لكن مش بيجبره.
   const canPickProduct = !editing || !recipe?.foundationItemId;
   const err = recipeError(f, !editing);
+  // وحدة المنتج من البيانات الأساسية (الوصفة بتنتج كمية بوحدته)
+  const outUnit = lookups.products.find((p) => String(p.id) === f.foundationItemId)?.baseUnit ?? "";
   const save = async () => {
     const id = await act.run(async () => {
       const body = recipePayload(f, canPickProduct && Boolean(f.foundationItemId));
@@ -249,9 +248,7 @@ function RecipeDialog({ recipe, lookups, onClose, onDone }: { recipe?: RecipeDet
             {lookups.products.length ? <Select value={f.foundationItemId} options={[{ value: "", label: t("rcp.f.productPick") }, ...lookups.products.map((p) => ({ value: String(p.id), label: `${p.code} | ${p.name}${p.itemType === "wip" ? ` (${t("rcp.wipBadge")})` : ""}` }))]} onChange={set("foundationItemId")} /> : lookups.loading ? <p class="eng-muted">{t("common.loading")}</p> : <InlineAlert tone="warn">{t("rcp.f.noProducts")}</InlineAlert>}
           </Field>
         ) : <p class="eng-muted">{t("rcp.f.productFixed", { name: recipe?.productName ?? "" })}</p>}
-        <Field label={t("rcp.f.out")} required error={err === "outputQty" ? t("rcp.f.err.out") : undefined} hint={t("rcp.f.outHint")}><Input inputMode="decimal" value={f.outputQty} onInput={set("outputQty")} /></Field>
-        <Field label={t("rcp.f.ref")} error={err === "referencePrice" ? t("rcp.f.err.ref") : undefined} hint={t("rcp.f.refHint")}><Input inputMode="decimal" value={f.referencePrice} onInput={set("referencePrice")} /></Field>
-        <Field label={t("rcp.f.days")} error={err === "days" ? t("rcp.f.err.days") : undefined}><Input inputMode="numeric" value={f.expectedDays} onInput={set("expectedDays")} /></Field>
+        <Field label={t("rcp.f.out")} required error={err === "outputQty" ? t("rcp.f.err.out") : undefined} hint={outUnit ? t("rcp.f.outHintUnit", { unit: outUnit }) : t("rcp.f.outHint")}><Input inputMode="decimal" value={f.outputQty} onInput={set("outputQty")} /></Field>
         <Field label={t("rcp.f.desc")}><Textarea value={f.description} maxLength={2000} onInput={set("description")} /></Field>
       </div>
     </Dialog>

@@ -89,11 +89,11 @@ describe("تبويب وصفات التصنيع", () => {
     const save = dialog.getByRole("button", { name: "احفظ" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.change(await dialog.findByLabelText(/المنتج التام/), { target: { value: "6" } });
-    fireEvent.input(dialog.getByLabelText(/الناتج للدفعة/), { target: { value: "١٢" } });
+    fireEvent.input(dialog.getByLabelText(/الوصفة دي بتنتج/), { target: { value: "١٢" } });
     await waitFor(() => expect((dialog.getByRole("button", { name: "احفظ" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(dialog.getByRole("button", { name: "احفظ" }));
     await waitFor(() => expect(calls.some((c) => c.key === "POST /bom")).toBe(true));
-    expect(calls.find((c) => c.key === "POST /bom")!.body).toMatchObject({ foundationItemId: 6, outputQty: "12", referencePrice: null });
+    expect(calls.find((c) => c.key === "POST /bom")!.body).toMatchObject({ foundationItemId: 6, outputQty: "12", description: null });
   });
 
   it("إضافة مكوّن مربوط بالمخزون بيبعت الصنف والكمية بأرقام لاتينية", async () => {

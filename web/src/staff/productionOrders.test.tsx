@@ -9,6 +9,7 @@ const ORDERS = [
   { id: 2, orderNumber: "PO-2", productName: "شاحن", qty: "20", unit: "قطعة", priority: "normal", workflowStatus: "in_production", neededBy: "2099-01-01", createdById: 1, createdByName: "أنا", lifecycleRevision: 5 },
   { id: 3, orderNumber: "PO-3", productName: "كابل", qty: "5", unit: "قطعة", priority: "low", workflowStatus: "materials_approved", neededBy: "2099-01-01", createdById: 9, createdByName: "مبيعات", lifecycleRevision: 2 },
 ];
+const EXTRA: unknown[] = [];
 const LIFE = { viewKind: "canonical_workflow_order", data: { order: {}, blockedGates: [{ key: "team", label: "تعيين فريق التنفيذ", blocked: true, detail: "لم يتم التعيين" }], conformance: { ok: true }, children: [], timeline: [{ id: 1, toStatus: "claimed", actorName: "سعاد", reason: null, createdAt: "2026-10-25T10:00:00Z" }] } };
 let calls: Array<{ key: string; body: unknown }> = [];
 function stub() {
@@ -16,7 +17,7 @@ function stub() {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const key = `${init?.method ?? "GET"} ${String(input).split("?")[0]!.replace("/api/v1", "")}`;
     calls.push({ key, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (key === "GET /production-workflow") return json({ data: ORDERS, stats: {} });
+    if (key === "GET /production-workflow") return json({ data: [...ORDERS, ...EXTRA], stats: {} });
     if (key === "GET /production-workflow/team-options") return json({ supervisors: [{ id: 11, fullName: "أحمد", activeCount: 4 }, { id: 12, fullName: "منى", activeCount: 1 }], qualityControllers: [{ id: 21, fullName: "هدى", activeCount: 2 }] });
     if (key === "GET /production-workflow/recipes") return json({ data: [{ id: 4, productName: "بطارية 12 فولت", productCode: "B12" }] });
     if (key === "GET /production-oversight/stalled") return json({ data: [{ id: 2, orderNumber: "PO-2", workflowStatus: "in_production", idleHours: 30.5, thresholdHours: 24, ratio: 1.3 }] });
@@ -31,7 +32,7 @@ function login(role: string, id = 1) {
 }
 const mount = () => render(<ToastProvider><Production /></ToastProvider>);
 beforeEach(() => { history.replaceState(null, "", "/v2/staff/production?tab=orders"); localStorage.clear(); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { EXTRA.length = 0; cleanup(); vi.unstubAllGlobals(); });
 
 const rowOf = (no: string) => screen.getAllByText(no)[0]!.closest("tr") as HTMLElement;
 
@@ -78,6 +79,25 @@ describe("تبويب أوامر الإنتاج", () => {
     fireEvent.input(within(dlg).getByLabelText(/خط الإنتاج/), { target: { value: "خط 1" } });
     fireEvent.click(send);
     await waitFor(() => expect(calls.find((c) => c.key === "PATCH /production-workflow/1/receive")?.body).toMatchObject({ supervisorId: 12, qualityControllerUserId: 21, productionLine: "خط 1", operationalStatus: "running" }));
+  });
+
+  it("الأمين يدخل الكمية الفعلية من غير اقتراح، والسبب يظهر لما تختلف", async () => {
+    login("warehouse_manager");
+    EXTRA.push({ id: 4, orderNumber: "PO-4", productName: "مشترك 5 فيشة", qty: "100", unit: "قطعة", priority: "normal", workflowStatus: "delivery_pending_warehouse", neededBy: "2099-01-01", createdById: 9, createdByName: "مبيعات", lifecycleRevision: 7 });
+    stub();
+    mount();
+    await screen.findAllByText("PO-4");
+    fireEvent.click(within(rowOf("PO-4")).getByRole("button", { name: "تأكيد التسليم" }));
+    const dlg = await screen.findByRole("dialog");
+    const qty = within(dlg).getByLabelText(/الكمية اللي استلمتها فعلًا/) as HTMLInputElement;
+    expect(qty.value).toBe("");
+    const send = within(dlg).getByRole("button", { name: "تأكيد" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(within(dlg).queryByLabelText(/سبب الفرق/)).toBeNull();
+    fireEvent.input(qty, { target: { value: "90" } });
+    fireEvent.input(await within(dlg).findByLabelText(/سبب الفرق/), { target: { value: "تالف في النقل" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "تأكيد" }));
+    await waitFor(() => expect(calls.find((c) => c.key === "PATCH /production-workflow/4/confirm-delivery")?.body).toMatchObject({ receivedQty: "90", varianceReason: "تالف في النقل" }));
   });
 
   it("مدير الإنتاج يرسل الأمر للتنفيذ بعد اعتماد المواد", async () => {

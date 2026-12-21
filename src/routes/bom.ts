@@ -127,7 +127,7 @@ router.get(
     try {
       const [products, inventory] = await Promise.all([
         db
-          .select({ id: foundationItemsTable.id, code: foundationItemsTable.code, name: foundationItemsTable.name, itemType: foundationItemsTable.itemType })
+          .select({ id: foundationItemsTable.id, code: foundationItemsTable.code, name: foundationItemsTable.name, itemType: foundationItemsTable.itemType, baseUnit: foundationItemsTable.baseUnit })
           .from(foundationItemsTable)
           .where(and(inArray(foundationItemsTable.itemType, ["finished_good", "wip"]), eq(foundationItemsTable.active, true)))
           .orderBy(asc(foundationItemsTable.code)),

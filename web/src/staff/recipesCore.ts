@@ -109,14 +109,16 @@ export function recipeStats(rows: readonly RecipeRow[]) {
 
 /* ───────────── نموذج الوصفة ───────────── */
 
-export interface RecipeForm { foundationItemId: string; description: string; outputQty: string; referencePrice: string; expectedDays: string }
+// السعر المرجعي ومدة التصنيع اتشالوا من شاشة الوصفة (قرار المالك 2026-12-20): السعر هيتبني في تصميم تسعير منفصل،
+// والمدة هتتحسب من المسار ومراكز العمل. الحقلين اختياريين هنا عشان الوصفات/الأكواد القديمة تفضل شغالة، والشاشة مش بتبعتهم.
+export interface RecipeForm { foundationItemId: string; description: string; outputQty: string; referencePrice?: string; expectedDays?: string }
 export type RecipeFormError = "product" | "outputQty" | "referencePrice" | "days" | null;
 
 export function recipeError(f: RecipeForm, needsProduct: boolean): RecipeFormError {
   if (needsProduct && !f.foundationItemId) return "product";
   if (!isQty(normalizeNumber(f.outputQty))) return "outputQty";
-  if (f.referencePrice.trim() && !isMoney(normalizeNumber(f.referencePrice))) return "referencePrice";
-  if (f.expectedDays.trim() && !/^[1-9]\d{0,3}$/.test(normalizeNumber(f.expectedDays))) return "days";
+  if (f.referencePrice?.trim() && !isMoney(normalizeNumber(f.referencePrice))) return "referencePrice";
+  if (f.expectedDays?.trim() && !/^[1-9]\d{0,3}$/.test(normalizeNumber(f.expectedDays))) return "days";
   return null;
 }
 
@@ -125,8 +127,8 @@ export function recipePayload(f: RecipeForm, includeProduct: boolean) {
     ...(includeProduct ? { foundationItemId: Number(f.foundationItemId), productName: "-" } : {}),
     description: f.description.trim() || null,
     outputQty: normalizeNumber(f.outputQty),
-    referencePrice: f.referencePrice.trim() ? normalizeNumber(f.referencePrice) : null,
-    expectedProductionDays: f.expectedDays.trim() ? Number(normalizeNumber(f.expectedDays)) : null,
+    ...(f.referencePrice === undefined ? {} : { referencePrice: f.referencePrice.trim() ? normalizeNumber(f.referencePrice) : null }),
+    ...(f.expectedDays === undefined ? {} : { expectedProductionDays: f.expectedDays.trim() ? Number(normalizeNumber(f.expectedDays)) : null }),
   };
 }
 

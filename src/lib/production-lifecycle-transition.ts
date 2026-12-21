@@ -12,6 +12,7 @@ import {
 } from "../domain/production-lifecycle";
 import { recordProductionTransitionEvent } from "./production-lifecycle";
 import { writeAuditEvent } from "./governance";
+import { assertBatchesReadyForCompletion } from "./orderBatchGate";
 
 type Tx = {
   select: (...args: any[]) => any;
@@ -68,6 +69,8 @@ export async function transitionCanonicalProductionOrder(
   if (requiredReasonForCanonicalTransition(before.workflowStatus, input.targetStatus)) {
     assertReason(input.reason);
   }
+  // T2 (ADR 0073): مفيش اكتمال من غير دفعة إنتاج مقفولة — نفس بوابة quality-done
+  if (input.targetStatus === "completed") await assertBatchesReadyForCompletion(tx, input.orderId);
   if (input.targetStatus === "closed" && !input.evidence) {
     throw Object.assign(new Error("دليل الإغلاق مطلوب"), {
       status: 400,

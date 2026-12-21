@@ -284,6 +284,11 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
   const [due, setDue] = useState(row.neededBy?.slice(0, 10) ?? "");
   const [lengthM, setLengthM] = useState(row.lengthM ? String(Number(row.lengthM)) : "");
   const [pqty, setPqty] = useState("");
+  // T2: الأمين بيدخل العدد الفعلي من غير اقتراح (ADR 0073)
+  const [received, setReceived] = useState("");
+  const warehouseReceipt = kind === "confirm" && row.workflowStatus === "delivery_pending_warehouse";
+  const receivedOk = /^\d{1,9}(\.\d{1,3})?$/.test(normalizeNumber(received)) && Number(normalizeNumber(received)) > 0;
+  const receivedDiffers = warehouseReceipt && receivedOk && Number(normalizeNumber(received)) !== Number(row.qty);
   // اقتراح تلقائي: الأقل حِملًا، لحد ما المستخدم يختار بنفسه.
   const autoSup = supervisorId || String(leastLoaded(sups)?.id ?? "");
   const autoQc = qcId || String(leastLoaded(qcs)?.id ?? "");
@@ -295,6 +300,7 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
   else if (kind === "length") invalid = !/^\d{1,5}(\.\d{1,3})?$/.test(normalizeNumber(lengthM)) || !(Number(normalizeNumber(lengthM)) > 0);
   else if (kind === "hold" || kind === "rework" || kind === "correct") invalid = reason.trim().length < 3;
   else if (kind === "partial") invalid = partialQtyError(pqty, row.qty) !== null || reason.trim().length < 3;
+  else if (warehouseReceipt) invalid = !receivedOk;
 
   const send = async () => {
     const id = row.id;
@@ -303,7 +309,7 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
       else if (kind === "receive") await api.patch<unknown>(`/production-workflow/${id}/receive`, { supervisorId: Number(autoSup), qualityControllerUserId: Number(autoQc), productionLine: line.trim(), startDate, operationalStatus: operational, pendingReason: operational === "pending" ? pendingReason.trim() : undefined });
       else if (kind === "cancel") await api.patch<unknown>(`/production-workflow/${id}/cancel`, { reason: reason.trim() });
       else if (kind === "deliver") await api.patch<unknown>(`/production-workflow/${id}/deliver`, { deliveryType, deliveryNotes: notes.trim() || undefined });
-      else if (kind === "confirm") await api.patch<unknown>(`/production-workflow/${id}/confirm-delivery`, {});
+      else if (kind === "confirm") await api.patch<unknown>(`/production-workflow/${id}/confirm-delivery`, warehouseReceipt ? { receivedQty: normalizeNumber(received), varianceReason: reason.trim() || undefined } : {});
       else if (kind === "dispatch") await api.patch<unknown>(`/production-workflow/${id}/dispatch`, {});
       else if (kind === "partial") await api.post<unknown>(`/production-workflow/${id}/partial-completion`, { quantity: pqty.trim(), reason: reason.trim(), expectedRevision: row.lifecycleRevision });
       else if (kind === "hold" || kind === "resume" || kind === "rework" || kind === "correct") await api.post<unknown>(`/production-workflow/${id}/transition`, { targetStatus: TARGET[kind], reason: reason.trim() || undefined, expectedRevision: row.lifecycleRevision });
@@ -359,6 +365,14 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
             <Field label={t("prd.ord.v.type")}><Select value={deliveryType} options={internal ? [{ value: "warehouse", label: t("prd.ord.v.warehouse") }] : [{ value: "customer", label: t("prd.ord.v.customer") }, { value: "warehouse", label: t("prd.ord.v.warehouse") }]} onChange={(e) => setType(val(e))} /></Field>
             {internal ? <p class="prd-muted">{t("prd.wip.deliverNote")}</p> : null}
             <Field label={t("prd.ord.v.notes")}><Textarea rows={2} maxLength={300} value={notes} onInput={(e) => setNotes(val(e))} /></Field>
+          </>
+        ) : null}
+        {warehouseReceipt ? (
+          <>
+            <Field label={t("prd.ord.f.qty")} hint={t("prd.ord.f.qtyHint")} required error={received && !receivedOk ? t("prd.ord.f.qtyBad") : undefined}>
+              <Input inputMode="decimal" value={received} onInput={(e) => setReceived(val(e))} />
+            </Field>
+            {receivedDiffers ? <Field label={t("prd.ord.f.reason")} hint={t("prd.ord.f.reasonHint")}><Textarea rows={2} maxLength={300} value={reason} onInput={(e) => setReason(val(e))} /></Field> : null}
           </>
         ) : null}
         {kind === "length" ? (

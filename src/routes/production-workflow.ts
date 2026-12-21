@@ -31,6 +31,7 @@ import {
   operationTransfersTable,
   productionLifecycleAdjustmentsTable,
   inventoryItemsTable,
+  productionBatchesTable,
 } from "../db/schema";
 import { nextPhase0Number } from "../lib/phase0";
 import {
@@ -53,6 +54,10 @@ import { SOURCE_MESSAGES, pickSource, suggestSource, visibleCandidates } from ".
 import { rawCandidates } from "../lib/productionSources";
 import { warehouseScopeOf } from "../lib/warehouseScope";
 import { inScope } from "../lib/warehouseAccess";
+import { assessReceipt } from "../lib/executionLinkCore";
+import { assertBatchesReadyForCompletion } from "../lib/orderBatchGate";
+import { loadSettingValues } from "../lib/settingsStore";
+import { deliveryTolerancePct } from "../domain/settings-registry";
 import { wipInventoryItemForRecipe, wipSuggestionsFor } from "../lib/wipItems";
 import { PARENT_LINK_MESSAGES, WIP_ORDER_DONE_STATUSES, netWipNeed, parentLinkError } from "../lib/wipNettingCore";
 import { isCustomerCancelled, lateCancelDeliveryViolation, lateCancelStockNote } from "../lib/cancellation";
@@ -2016,6 +2021,7 @@ router.patch(
         const lockedNewStatus =
           data.qualityStatus === "passed" ? "completed" : "quality_check";
         assertProductionTransition(locked.workflowStatus, lockedNewStatus);
+        if (lockedNewStatus === "completed") await assertBatchesReadyForCompletion(tx, id);
         const [up] = await tx
           .update(productionWorkflowOrdersTable)
           .set({
@@ -2346,9 +2352,16 @@ router.patch(
       if (id === null) return;
       const user = req.user!;
       // W3: مخزن استلام المنتج التام (اختياري). من غيره المخزن الافتراضي زي الأول.
-      const body = z.object({ warehouseId: z.number().int().positive().optional() }).safeParse(req.body ?? {});
+      const body = z
+        .object({
+          warehouseId: z.number().int().positive().optional(),
+          // T2: الكمية الفعلية اللي الأمين عدّها (بدون اقتراح) + سبب الفرق لو خرج عن السماح
+          receivedQty: z.union([z.string().max(24), z.number()]).optional(),
+          varianceReason: z.string().max(500).optional(),
+        })
+        .safeParse(req.body ?? {});
       if (!body.success) {
-        res.status(400).json({ error: { message: "المخزن غير صالح" } });
+        res.status(400).json({ error: { message: "المخزن أو الكمية غير صالحة" } });
         return;
       }
       const finishedWarehouseId = body.data.warehouseId;
@@ -2429,6 +2442,30 @@ router.patch(
           locked.workflowStatus === "delivery_pending_customer" ?
             "delivered_customer"
           : "delivered_warehouse";
+        // T2 (ADR 0073): استلام المخزن بالكمية الفعلية — مش كمية الأمر
+        let receipt: Extract<ReturnType<typeof assessReceipt>, { ok: true }> | null = null;
+        if (locked.workflowStatus === "delivery_pending_warehouse") {
+          if (body.data.receivedQty === undefined) {
+            throw Object.assign(new Error("اكتب الكمية الفعلية اللي استلمتها"), { status: 400, code: "RECEIVED_REQUIRED" });
+          }
+          const accRows = await tx
+            .select({ n: sql<string>`COALESCE(SUM(${productionBatchesTable.acceptedQty}), 0)::text`, c: sql<string>`COUNT(*)::text` })
+            .from(productionBatchesTable)
+            .where(and(eq(productionBatchesTable.workflowOrderId, id), eq(productionBatchesTable.status, "completed")));
+          const hasBatches = Number(accRows[0]?.c ?? 0) > 0;
+          const tolerance = deliveryTolerancePct(await loadSettingValues(tx));
+          const a = assessReceipt({
+            orderQty: locked.qty,
+            acceptedQty: hasBatches ? (accRows[0]?.n ?? "0") : null,
+            receivedQty: body.data.receivedQty,
+            unit: locked.unit,
+            tolerancePct: tolerance,
+            reason: body.data.varianceReason,
+          });
+          if (!a.ok) throw Object.assign(new Error(a.message), { status: 400, code: a.code });
+          receipt = a;
+        }
+        const receivedQtyStr = receipt ? (receipt.receivedMilli / 1000).toFixed(3) : null;
         if (
           locked.workflowStatus === "delivery_pending_warehouse" &&
           locked.pendingDeliveryAddToInventory &&
@@ -2438,7 +2475,7 @@ router.patch(
             inventoryItemId: locked.pendingDeliveryInventoryItemId,
             movementType: "in",
             warehouseId: finishedWarehouseId,
-            qty: locked.qty,
+            qty: receivedQtyStr!,
             referenceType: "production",
             referenceId: id,
             notes: isCustomerCancelled(locked) ? lateCancelStockNote(locked) : `إضافة من أمر إنتاج ${locked.orderNumber} (تأكيد استلام المخزن)`,
@@ -2451,6 +2488,7 @@ router.patch(
             deliveredAt: new Date(),
             deliveredById: user.userId,
             deliveredByName: user.username,
+            ...(receipt ? { deliveredQty: receivedQtyStr, deliveryVarianceReason: receipt.reason } : {}),
             updatedAt: new Date(),
           })
           .where(

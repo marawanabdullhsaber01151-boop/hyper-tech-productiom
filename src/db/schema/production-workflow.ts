@@ -189,6 +189,9 @@ export const productionWorkflowOrdersTable = pgTable(
     pendingDeliveryAddToInventory: boolean(
       "pending_delivery_add_to_inventory",
     ).default(false),
+    // T2 (ADR 0073): الكمية الفعلية اللي الأمين استلمها + سبب الفرق لو خرج عن السماح
+    deliveredQty: numeric("delivered_qty", { precision: 14, scale: 3 }),
+    deliveryVarianceReason: text("delivery_variance_reason"),
 
     // ─── تواريخ عامة ─────────────────────────────────────────────────────────
     startDate: date("start_date", { mode: "string" }),

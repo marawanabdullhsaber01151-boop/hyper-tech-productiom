@@ -200,6 +200,21 @@
         "wip_child_parent_cancelled",
         "ON DELETE RESTRICT"
       ]
+    },
+    {
+      "id": "L16",
+      "title": "تأكيد الاستلام بكمية الأمر مش بالكمية الفعلية كان هيدخل مخزون وهمي، والأمر كان بيكتمل من غير أي دفعة إنتاج",
+      "rule": "المخزون بيدخل بالكمية اللي الأمين عدّها فعلًا (من غير اقتراح)، والفرق خارج السماح لازم سبب، والاكتمال ممنوع من غير دفعة مقفولة بنفس البوابة في كل المسارات",
+      "test": "src/executionLink.regression.test.ts",
+      "ref": "ADR 0073; IAS 2 (قياس المخزون بالكمية الفعلية)؛ ISO 9001 §8.7 (المنتج غير المطابق)؛ Vollmann et al. MPC (تسوية الاستلام)",
+      "severity": "high",
+      "date": "2026-12-20",
+      "guards": [
+        "qty: receivedQtyStr!",
+        "assessReceipt(",
+        "assertBatchesReadyForCompletion(tx, id)",
+        "completed_without_batch"
+      ]
     }
   ]
 }

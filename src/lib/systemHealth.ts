@@ -731,6 +731,29 @@ const DEFS: CheckDef[] = [
     },
   },
   {
+    id: "completed_without_batch",
+    group: "stock",
+    title: "أمر إنتاج مكتمل من غير دفعة مقفولة",
+    run: async () => {
+      // ADR 0073: من w50 الاكتمال بيتطلب دفعة مقفولة. الأوامر القديمة (قبل البوابة) محتاجة دفعة تسجّل اللي اتنتج فعلًا.
+      const r = await rows<{ order_number: string }>(sql`
+        SELECT o.order_number
+        FROM production_workflow_orders o
+        WHERE o.workflow_status IN ('completed','delivery_pending_warehouse','delivery_pending_customer')
+          AND NOT EXISTS (SELECT 1 FROM production_batches b WHERE b.workflow_order_id = o.id AND b.status = 'completed')
+        ORDER BY o.created_at DESC LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "كل الأوامر المكتملة ليها دفعة مقفولة." };
+      return {
+        status: "warn",
+        message: `${r.length} أمر مكتمل أو في التسليم من غير دفعة مقفولة — الكمية الفعلية والتكلفة مش متسجلة ليهم.`,
+        action: "سجّل دفعة للأمر بالكمية اللي اتنتجت فعلًا وأقفلها، عشان الاستلام يتقارن بالمقبول.",
+        count: r.length,
+        examples: r.slice(0, 5).map((x) => x.order_number),
+        href: "/v2/staff/production?tab=orders",
+      };
+    },
+  },
+  {
     id: "orders_length_missing",
     group: "stock",
     title: "أمر إنتاج شغّال لوصفة فيها مكوّن بالمتر ومن غير طول",
