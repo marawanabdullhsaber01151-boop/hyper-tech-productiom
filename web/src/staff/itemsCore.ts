@@ -22,7 +22,9 @@ export interface ItemRow {
 }
 export interface ItemVersion { id: number; version: number; changedByName: string | null; changedById: string | null; changeReason: string | null; createdAt: string }
 export interface AliasRow { id: number; alias: string }
-export interface ConversionRow { id: number; fromUnit: string; toUnit: string; factor: string }
+export interface ConversionUsage { recipeLines: number; portalRecipes: number }
+export interface ConversionRow { id: number; fromUnit: string; toUnit: string; factor: string; active?: boolean; usage?: ConversionUsage }
+export interface ConversionIssue { code: string; severity: "error" | "warn" }
 export interface DuplicateGroups { byName: Array<{ names: string[]; codes: string[] }>; byCode: Array<{ item_ids: number[] }> }
 export interface ImportPreview { totalRows: number; errorCount: number; okCount: number; canApply: boolean; results: Array<{ row: number; ok: boolean; code?: string; errors?: string[] }> }
 
@@ -101,6 +103,24 @@ export const conversionError = (f: ConversionForm): "from" | "to" | "same" | "fa
   return /^\d+(\.\d{1,8})?$/.test(n) && Number(n) > 0 ? null : "factor";
 };
 export const conversionPayload = (f: ConversionForm) => ({ fromUnit: f.fromUnit.trim(), toUnit: f.toUnit.trim(), factor: normalizeNumber(f.factor) });
+
+/** مشاكل التحويل اللي السيرفر رجّعها في details.issues (422 CONVERSION_INVALID)، أو null لو الخطأ مش ده. */
+export function conversionIssuesOf(err: unknown): ConversionIssue[] | null {
+  const e = err as { code?: string; details?: { issues?: unknown } } | null;
+  if (!e || e.code !== "CONVERSION_INVALID" || !Array.isArray(e.details?.issues)) return null;
+  return (e.details!.issues as ConversionIssue[]).filter((x) => x && typeof x.code === "string");
+}
+export const hasConversionErrors = (l: readonly ConversionIssue[]) => l.some((x) => x.severity === "error");
+export const isConversionUsed = (u?: ConversionUsage) => !!u && (u.recipeLines > 0 || u.portalRecipes > 0);
+/** المسح النهائي مسموح بس لو مفيش سطور وصفات (نفس قاعدة السيرفر). */
+export const canDeleteConversion = (u?: ConversionUsage) => !u || u.recipeLines === 0;
+/** قوالب الإدخال السريع: مفتاح الاسم في copy + العامل المقترح. */
+export const CONVERSION_TEMPLATES = [
+  { key: "fnd.it.tpl.carton", factor: "12" },
+  { key: "fnd.it.tpl.bag", factor: "25" },
+  { key: "fnd.it.tpl.spool", factor: "500" },
+  { key: "fnd.it.tpl.box", factor: "10" },
+] as const;
 
 /* ───────────── استيراد (JSON أو CSV/جدول إكسل) ───────────── */
 export const MAX_IMPORT_ROWS = 500;

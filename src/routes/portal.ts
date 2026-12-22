@@ -2325,6 +2325,7 @@ router.get(
             and(
               eq(foundationUnitConversionsTable.itemId, foundationItem.id),
               eq(foundationUnitConversionsTable.toUnit, foundationItem.baseUnit),
+              eq(foundationUnitConversionsTable.active, true),
             ),
           )
           .limit(1);
@@ -2519,6 +2520,7 @@ router.post(
                   foundationUnitConversionsTable.toUnit,
                   foundationItemForConversion?.baseUnit ?? "",
                 ),
+                eq(foundationUnitConversionsTable.active, true),
               ),
             )
             .limit(1);

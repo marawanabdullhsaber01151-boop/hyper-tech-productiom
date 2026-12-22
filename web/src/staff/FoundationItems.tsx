@@ -10,8 +10,8 @@ import { Plus } from "../design/icons";
 import { formatDateTime, formatNumber } from "../lib/format";
 import { confirmEnabled, impactBody, activeBlockers, type Impact } from "./foundationCore";
 import {
-  ITEM_STATUSES, ITEM_TYPES, canApproveItem, canEditItem, canReactivate, changedFields, conversionError, conversionPayload, criticalChanged, emptyItemForm, exportCsv, filterItems, hasChanges, itemError,
-  itemPayload, itemStatusTone, itemStats, itemToForm, needsChangeRequest, parseImport, pendingDiff, type AliasRow, type ConversionForm, type ConversionRow, type DuplicateGroups, type ImportPreview, type ItemForm, type ItemRow,
+  ITEM_STATUSES, ITEM_TYPES, canApproveItem, canEditItem, canReactivate, changedFields, canDeleteConversion, CONVERSION_TEMPLATES, conversionError, conversionIssuesOf, conversionPayload, hasConversionErrors, isConversionUsed, normalizeNumber, criticalChanged, emptyItemForm, exportCsv, filterItems, hasChanges, itemError,
+  itemPayload, itemStatusTone, itemStats, itemToForm, needsChangeRequest, parseImport, pendingDiff, type AliasRow, type ConversionForm, type ConversionIssue, type ConversionRow, type DuplicateGroups, type ImportPreview, type ItemForm, type ItemRow,
   type ItemStatusFilter, type ItemVersion,
 } from "./itemsCore";
 import { joinNames } from "./recipesCore";
@@ -250,22 +250,104 @@ function ConversionsDialog({ row, onClose }: { row: ItemRow; onClose: () => void
   const q = useQuery((signal) => api.get<ConversionRow[]>(`/foundation/items/${row.id}/conversions`, { signal }), [row.id]);
   const act = useAct();
   const [f, setF] = useState<ConversionForm>({ fromUnit: "", toUnit: row.baseUnit, factor: "" });
+  const [issues, setIssues] = useState<ConversionIssue[]>([]);
+  const [undo, setUndo] = useState<ConversionRow | null>(null);
+  const [edit, setEdit] = useState<{ id: number; factor: string; reason: string } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<number | null>(null);
   const rows = list(q.data);
   const err = conversionError(f);
   const touched = f.fromUnit.trim() !== "" || f.factor.trim() !== "";
   const msg: Record<string, string> = { from: t("fnd.it.err.convFrom"), to: t("fnd.it.err.convTo"), same: t("fnd.it.err.convSame"), factor: t("fnd.it.err.convFactor") };
-  const add = async () => {
-    const ok = await act.run(async () => { await api.post<unknown>(`/foundation/items/${row.id}/conversions`, conversionPayload(f)); return true; }, t("fnd.it.convAdded"));
-    if (ok) { setF({ fromUnit: "", toUnit: row.baseUnit, factor: "" }); void q.refetch(); }
+  const warnOnly = issues.length > 0 && !hasConversionErrors(issues);
+  const issueText = (i: ConversionIssue) => t(k(`fnd.it.issue.${i.code}`));
+
+  /** بينفّذ طلب تحويل، ولو السيرفر رجّع مشاكل بيعرضها بدل رسالة خطأ عامة. */
+  const call = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
+    const res = await act.run(async () => {
+      try { await fn(); return true; } catch (e) {
+        const found = conversionIssuesOf(e);
+        if (found) { setIssues(found); return false; }
+        throw e;
+      }
+    }, ok);
+    return res === true;
   };
+
+  const add = async (confirmWarnings = false) => {
+    const done = await call(() => api.post<unknown>(`/foundation/items/${row.id}/conversions`, { ...conversionPayload(f), ...(confirmWarnings ? { confirmWarnings: true } : {}) }), t("fnd.it.convAdded"));
+    if (done) { setF({ fromUnit: "", toUnit: row.baseUnit, factor: "" }); setIssues([]); void q.refetch(); }
+  };
+  const saveEdit = async (c: ConversionRow, confirmWarnings = false) => {
+    if (!edit) return;
+    const body = { factor: normalizeNumber(edit.factor), ...(edit.reason.trim() ? { reason: edit.reason.trim() } : {}), ...(confirmWarnings ? { confirmWarnings: true } : {}) };
+    const done = await call(() => api.patch<unknown>(`/foundation/items/${row.id}/conversions/${c.id}`, body), t("fnd.it.convEdited"));
+    if (done) { setEdit(null); setIssues([]); void q.refetch(); }
+  };
+  const toggle = async (c: ConversionRow) => {
+    const done = await call(() => api.patch<unknown>(`/foundation/items/${row.id}/conversions/${c.id}`, { active: c.active === false }), c.active === false ? t("fnd.it.convReactivated") : t("fnd.it.convDeactivated"));
+    if (done) void q.refetch();
+  };
+  const remove = async (c: ConversionRow) => {
+    setConfirmDel(null);
+    const res = await act.run(async () => api.delete<{ deleted: ConversionRow }>(`/foundation/items/${row.id}/conversions/${c.id}`), t("fnd.it.convDeleted"));
+    if (res) { setUndo(res.deleted ?? c); void q.refetch(); }
+  };
+  const restore = async () => {
+    if (!undo) return;
+    const done = await call(() => api.post<unknown>(`/foundation/items/${row.id}/conversions`, { fromUnit: undo.fromUnit, toUnit: undo.toUnit, factor: undo.factor, confirmWarnings: true }), t("fnd.it.convRestored"));
+    if (done) { setUndo(null); void q.refetch(); }
+  };
+
   return (
     <Modal title={t("fnd.it.convTitle", { code: row.code })} onClose={onClose}>
       {q.error ? <InlineAlert tone="danger">{q.error.message}</InlineAlert> : null}
-      {rows.length ? <ul class="eng-issues">{rows.map((c) => <li key={c.id}>{t("fnd.it.convLine", { from: c.fromUnit, factor: String(Number(c.factor)), to: c.toUnit })}</li>)}</ul> : <p class="eng-muted">{t("fnd.it.convEmpty")}</p>}
-      <Field label={t("fnd.it.convFrom")}><Input value={f.fromUnit} maxLength={20} onInput={(e) => setF({ ...f, fromUnit: val(e) })} /></Field>
-      <Field label={t("fnd.it.convTo")}><Input value={f.toUnit} maxLength={20} onInput={(e) => setF({ ...f, toUnit: val(e) })} /></Field>
-      <Field label={t("fnd.it.convFactor")} error={touched && err ? msg[err] : undefined}><Input inputMode="decimal" value={f.factor} onInput={(e) => setF({ ...f, factor: val(e) })} /></Field>
-      <div><Button size="sm" loading={act.busy} disabled={err !== null} onClick={() => void add()}>{t("fnd.it.convAdd")}</Button></div>
+      {undo ? <InlineAlert tone="info">{t("fnd.it.convUndoHint", { from: undo.fromUnit, factor: String(Number(undo.factor)), to: undo.toUnit })} <Button size="sm" variant="secondary" disabled={act.busy} onClick={() => void restore()}>{t("fnd.it.convUndo")}</Button></InlineAlert> : null}
+      {rows.length ? (
+        <ul class="eng-issues">
+          {rows.map((c) => {
+            const used = isConversionUsed(c.usage);
+            const inactive = c.active === false;
+            return (
+              <li key={c.id}>
+                <span style={inactive ? { opacity: 0.55 } : undefined}>{t("fnd.it.convLine", { from: c.fromUnit, factor: String(Number(c.factor)), to: c.toUnit })}</span>
+                {inactive ? <> <StatusPill tone="neutral">{t("fnd.it.convInactive")}</StatusPill></> : null}
+                {used && c.usage ? <span class="eng-muted"> {t("fnd.it.convUsage", { lines: formatNumber(c.usage.recipeLines), recipes: formatNumber(c.usage.portalRecipes) })}</span> : null}
+                {edit?.id === c.id ? (
+                  <div class="eng-form">
+                    <Field label={t("fnd.it.convFactor")}><Input inputMode="decimal" value={edit.factor} onInput={(e) => setEdit({ ...edit, factor: val(e) })} /></Field>
+                    {used ? <Field label={t("fnd.it.convReason")} hint={t("fnd.it.convReasonHint")} required><Input value={edit.reason} maxLength={500} onInput={(e) => setEdit({ ...edit, reason: val(e) })} /></Field> : null}
+                    <div>
+                      <Button size="sm" loading={act.busy} disabled={conversionError({ ...f, fromUnit: c.fromUnit, toUnit: c.toUnit, factor: edit.factor }) !== null || (used && edit.reason.trim().length < 3)} onClick={() => void saveEdit(c, warnOnly)}>{warnOnly ? t("fnd.it.convSaveAnyway") : t("fnd.it.convSave")}</Button>
+                      <Button size="sm" variant="ghost" onClick={() => { setEdit(null); setIssues([]); }}>{t("common.cancel")}</Button>
+                    </div>
+                  </div>
+                ) : confirmDel === c.id ? (
+                  <span> {t("fnd.it.convDeleteAsk")} <Button size="sm" variant="danger" disabled={act.busy} onClick={() => void remove(c)}>{t("fnd.it.convDeleteYes")}</Button> <Button size="sm" variant="ghost" onClick={() => setConfirmDel(null)}>{t("common.cancel")}</Button></span>
+                ) : (
+                  <span>
+                    {" "}<Button size="sm" variant="ghost" disabled={act.busy} onClick={() => { setIssues([]); setEdit({ id: c.id, factor: String(Number(c.factor)), reason: "" }); }}>{t("fnd.it.convEdit")}</Button>
+                    <Button size="sm" variant="ghost" disabled={act.busy} onClick={() => void toggle(c)}>{inactive ? t("fnd.it.convReactivate") : t("fnd.it.convDeactivate")}</Button>
+                    {canDeleteConversion(c.usage)
+                      ? <Button size="sm" variant="ghost" disabled={act.busy} onClick={() => setConfirmDel(c.id)}>{t("fnd.it.convDelete")}</Button>
+                      : <span class="eng-muted"> {t("fnd.it.convUsedNoDelete")}</span>}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p class="eng-muted">{t("fnd.it.convEmpty")}</p>}
+      <h3 class="eng-h">{t("fnd.it.convNew")}</h3>
+      <div>
+        {CONVERSION_TEMPLATES.map((tp) => <Button key={tp.key} size="sm" variant="ghost" onClick={() => { setIssues([]); setF({ fromUnit: t(k(tp.key)), toUnit: row.baseUnit, factor: tp.factor }); }}>{t("fnd.it.tplLine", { from: t(k(tp.key)), factor: tp.factor })}</Button>)}
+      </div>
+      <Field label={t("fnd.it.convFrom")}><Input value={f.fromUnit} maxLength={20} onInput={(e) => { setIssues([]); setF({ ...f, fromUnit: val(e) }); }} /></Field>
+      <Field label={t("fnd.it.convTo")}><Input value={f.toUnit} maxLength={20} onInput={(e) => { setIssues([]); setF({ ...f, toUnit: val(e) }); }} /></Field>
+      <Field label={t("fnd.it.convFactor")} error={touched && err ? msg[err] : undefined}><Input inputMode="decimal" value={f.factor} onInput={(e) => { setIssues([]); setF({ ...f, factor: val(e) }); }} /></Field>
+      {issues.length ? <InlineAlert tone={warnOnly ? "warn" : "danger"}><ul class="eng-issues">{issues.map((i) => <li key={i.code}>{issueText(i)}</li>)}</ul></InlineAlert> : null}
+      <div>
+        <Button size="sm" loading={act.busy} disabled={err !== null} onClick={() => void add(warnOnly)}>{warnOnly ? t("fnd.it.convAddAnyway") : t("fnd.it.convAdd")}</Button>
+      </div>
     </Modal>
   );
 }

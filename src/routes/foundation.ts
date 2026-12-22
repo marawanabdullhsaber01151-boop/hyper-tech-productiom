@@ -1,6 +1,7 @@
 /** @format */
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "../db";
 import {
   foundationAuditTable,
@@ -10,6 +11,9 @@ import {
   foundationShiftsTable,
   foundationTransitionsTable,
   foundationUnitConversionsTable,
+  bomRecipeItemsTable,
+  bomRecipesTable,
+  inventoryItemsTable,
   foundationWorkCentersTable,
   foundationItemVersionsTable,
   foundationItemAliasesTable,
@@ -30,6 +34,10 @@ import {
 } from "../db/schema";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { parseIdParam } from "../lib/validate";
+import {
+  blockingIssues, canHardDelete, needsChangeReason, normalizeUnitName, unitKey, validateConversion, warningIssues,
+  type ConversionUsage,
+} from "../lib/unitConversionCore";
 import { assertPhase0Transition } from "../lib/phase0";
 import { assertInactivationAllowed } from "../domain/foundation-inactivation";
 import {
@@ -446,28 +454,130 @@ router.get("/foundation/items/export", requireRole(...FOUNDATION_ROLES), async (
   } catch (err) { next(err); }
 });
 
+// ───────── تحويلات الوحدات (T1-U / U2، ADR 0074): إضافة + تعديل + إيقاف/تفعيل + مسح بأمان ─────────
+type ConvRow = typeof foundationUnitConversionsTable.$inferSelect;
+
+/** استخدام التحويل: سطور وصفات بوحدة «من» على أصناف مخزون مربوطة بالصنف، + وصفات منشورة بتعتمد على كرتونته. */
+async function conversionUsage(tx: Pick<typeof db, "select">, itemId: number, conv: Pick<ConvRow, "fromUnit" | "toUnit">, baseUnit: string): Promise<ConversionUsage> {
+  const [lines] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(bomRecipeItemsTable)
+    .innerJoin(inventoryItemsTable, eq(inventoryItemsTable.id, bomRecipeItemsTable.inventoryItemId))
+    .where(and(eq(inventoryItemsTable.foundationItemId, itemId), sql`lower(btrim(${bomRecipeItemsTable.unit})) = lower(btrim(${conv.fromUnit}))`));
+  let portalRecipes = 0;
+  if (unitKey(conv.toUnit) === unitKey(baseUnit)) {
+    const [r] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(bomRecipesTable)
+      .where(and(eq(bomRecipesTable.foundationItemId, itemId), eq(bomRecipesTable.isActive, true)));
+    portalRecipes = r?.n ?? 0;
+  }
+  return { recipeLines: lines?.n ?? 0, portalRecipes };
+}
+
+async function loadConversionItem(tx: Pick<typeof db, "select">, itemId: number) {
+  const [item] = await tx.select({ id: foundationItemsTable.id, baseUnit: foundationItemsTable.baseUnit }).from(foundationItemsTable).where(eq(foundationItemsTable.id, itemId));
+  if (!item) throw fail(404, "الصنف غير موجود");
+  return item;
+}
+
+const conversionPatchSchema = z.object({
+  fromUnit: z.string().trim().min(1).max(80).optional(),
+  toUnit: z.string().trim().min(1).max(80).optional(),
+  factor: z.string().regex(/^\d+(\.\d{1,8})?$/).optional(),
+  active: z.boolean().optional(),
+  reason: z.string().trim().min(3).max(500).optional(),
+  confirmWarnings: z.boolean().optional(),
+}).strict();
+
+function issuesError(issues: ReturnType<typeof validateConversion>) {
+  return Object.assign(new Error("التحويل فيه مشكلة"), { status: 422, code: "CONVERSION_INVALID", details: { issues } });
+}
+
 router.get("/foundation/items/:id/conversions", requireRole(...FOUNDATION_ROLES), async (req, res, next) => {
   try {
     const id = parseIdParam(req.params.id, res);
     if (id === null) return;
-    res.json(await db.select().from(foundationUnitConversionsTable)
-      .where(eq(foundationUnitConversionsTable.itemId, id)).orderBy(asc(foundationUnitConversionsTable.fromUnit)));
-  } catch (err) { next(err); }
+    const item = await loadConversionItem(db, id);
+    const rows = await db.select().from(foundationUnitConversionsTable)
+      .where(eq(foundationUnitConversionsTable.itemId, id)).orderBy(asc(foundationUnitConversionsTable.fromUnit));
+    const withUsage = [];
+    for (const r of rows) withUsage.push({ ...r, usage: await conversionUsage(db, id, r, item.baseUnit) });
+    res.json(withUsage);
+  } catch (err) { forward(err, next); }
 });
 
 router.post("/foundation/items/:id/conversions", requireRole(...FOUNDATION_ROLES), async (req, res, next) => {
   try {
     const itemId = parseIdParam(req.params.id, res);
     if (itemId === null) return;
-    const data = foundationConversionSchema.parse({ ...req.body, itemId });
+    const parsed = foundationConversionSchema.parse({ ...req.body, itemId });
+    const confirmWarnings = (req.body as { confirmWarnings?: unknown } | null)?.confirmWarnings === true;
+    const data = { ...parsed, fromUnit: normalizeUnitName(parsed.fromUnit), toUnit: normalizeUnitName(parsed.toUnit) };
     const created = await db.transaction(async (tx) => {
-      const [item] = await tx.select({ id: foundationItemsTable.id }).from(foundationItemsTable).where(eq(foundationItemsTable.id, itemId));
-      if (!item) throw fail(404, "الصنف غير موجود");
+      const item = await loadConversionItem(tx, itemId);
+      const existing = await tx.select().from(foundationUnitConversionsTable).where(eq(foundationUnitConversionsTable.itemId, itemId)).for("update");
+      const issues = validateConversion(data, existing, item.baseUnit);
+      if (blockingIssues(issues).length || (warningIssues(issues).length && !confirmWarnings)) throw issuesError(issues);
       const [row] = await tx.insert(foundationUnitConversionsTable).values(data).returning();
       await recordAudit(req, "unit_conversion", row.id, "created", row, null, null, tx);
       return row;
     });
     res.status(201).json(created);
+  } catch (err) { forward(err, next); }
+});
+
+router.patch("/foundation/items/:id/conversions/:cid", requireRole(...FOUNDATION_ROLES), async (req, res, next) => {
+  try {
+    const itemId = parseIdParam(req.params.id, res);
+    const cid = parseIdParam(req.params.cid, res);
+    if (itemId === null || cid === null) return;
+    const body = conversionPatchSchema.parse(req.body ?? {});
+    const updated = await db.transaction(async (tx) => {
+      const item = await loadConversionItem(tx, itemId);
+      const all = await tx.select().from(foundationUnitConversionsTable).where(eq(foundationUnitConversionsTable.itemId, itemId)).for("update");
+      const before = all.find((c) => c.id === cid);
+      if (!before) throw fail(404, "التحويل غير موجود");
+      const next = {
+        fromUnit: body.fromUnit !== undefined ? normalizeUnitName(body.fromUnit) : before.fromUnit,
+        toUnit: body.toUnit !== undefined ? normalizeUnitName(body.toUnit) : before.toUnit,
+        factor: body.factor ?? before.factor,
+        active: body.active ?? before.active,
+      };
+      const changedShape = next.fromUnit !== before.fromUnit || next.toUnit !== before.toUnit || next.factor !== before.factor;
+      if (changedShape) {
+        const issues = validateConversion(next, all, item.baseUnit, cid);
+        if (blockingIssues(issues).length || (warningIssues(issues).length && body.confirmWarnings !== true)) throw issuesError(issues);
+        const usage = await conversionUsage(tx, itemId, before, item.baseUnit);
+        if (needsChangeReason(usage) && !body.reason) throw Object.assign(new Error("التحويل مستخدم — اكتب سبب التعديل"), { status: 422, code: "REASON_REQUIRED", details: { usage } });
+      }
+      if (!changedShape && next.active === before.active) return before;
+      const [row] = await tx.update(foundationUnitConversionsTable).set({ ...next, updatedAt: new Date() }).where(eq(foundationUnitConversionsTable.id, cid)).returning();
+      await recordAudit(req, "unit_conversion", cid, changedShape ? "updated" : next.active ? "reactivated" : "deactivated", row, before, body.reason ?? null, tx);
+      return row;
+    });
+    res.json(updated);
+  } catch (err) { forward(err, next); }
+});
+
+router.delete("/foundation/items/:id/conversions/:cid", requireRole(...FOUNDATION_ROLES), async (req, res, next) => {
+  try {
+    const itemId = parseIdParam(req.params.id, res);
+    const cid = parseIdParam(req.params.cid, res);
+    if (itemId === null || cid === null) return;
+    const deleted = await db.transaction(async (tx) => {
+      const item = await loadConversionItem(tx, itemId);
+      const [row] = await tx.select().from(foundationUnitConversionsTable)
+        .where(and(eq(foundationUnitConversionsTable.id, cid), eq(foundationUnitConversionsTable.itemId, itemId))).for("update");
+      if (!row) throw fail(404, "التحويل غير موجود");
+      const usage = await conversionUsage(tx, itemId, row, item.baseUnit);
+      if (!canHardDelete(usage)) throw Object.assign(new Error("التحويل مستخدم في وصفات — اعمله إيقاف بدل المسح"), { status: 409, code: "CONVERSION_USED", details: { usage } });
+      await tx.delete(foundationUnitConversionsTable).where(eq(foundationUnitConversionsTable.id, cid));
+      await recordAudit(req, "unit_conversion", cid, "deleted", null, row, null, tx);
+      return row;
+    });
+    // الصف المتمسوح بيرجع عشان «تراجع» يقدر يعيد إنشاءه بنفس البيانات
+    res.json({ deleted });
   } catch (err) { forward(err, next); }
 });
 

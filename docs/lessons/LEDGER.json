@@ -215,6 +215,21 @@
         "assertBatchesReadyForCompletion(tx, id)",
         "completed_without_batch"
       ]
+    },
+    {
+      "id": "L17",
+      "title": "شاشة تحويلات الوحدات كانت إضافة وعرض بس: تحويل غلط ما يتمسحش ولا يتعدّل، والأسماء بتتكرر بمسافات وهمزات",
+      "rule": "أي تحويل يتمسح لو غير مستخدم أو يتوقف لو مستخدم، والتعديل بسبب ومسجّل قبل/بعد، والأسماء تتنضّف وتتقارن بمفتاح موحّد، والحساب بأعداد صحيحة",
+      "test": "src/unitConversions.regression.test.ts",
+      "ref": "ADR 0074; ERPNext UOM Conversion Detail؛ SAP alternative units of measure؛ Odoo UoM categories؛ Goldberg (1991) What Every Computer Scientist Should Know About Floating-Point Arithmetic",
+      "severity": "high",
+      "date": "2026-12-22",
+      "guards": [
+        "canHardDelete(usage)",
+        "validateConversion(data, existing, item.baseUnit)",
+        "foundationUnitConversionsTable.active, true",
+        "FACTOR_SCALE = 100_000_000n"
+      ]
     }
   ]
 }

@@ -191,7 +191,12 @@ export const foundationUnitConversionsTable = pgTable(
     fromUnit: text("from_unit").notNull(),
     toUnit: text("to_unit").notNull(),
     factor: text("factor").notNull(),
+    // U2 (ADR 0074): إيقاف بدل المسح لما التحويل يكون مستخدم
+    active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },

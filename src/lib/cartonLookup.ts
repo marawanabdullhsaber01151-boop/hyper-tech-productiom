@@ -14,7 +14,7 @@ export async function loadCartonConversions(recipeIds: readonly number[], execut
     .innerJoin(foundationItemsTable, eq(foundationItemsTable.id, bomRecipesTable.foundationItemId))
     .innerJoin(
       foundationUnitConversionsTable,
-      and(eq(foundationUnitConversionsTable.itemId, foundationItemsTable.id), eq(foundationUnitConversionsTable.toUnit, foundationItemsTable.baseUnit)),
+      and(eq(foundationUnitConversionsTable.itemId, foundationItemsTable.id), eq(foundationUnitConversionsTable.toUnit, foundationItemsTable.baseUnit), eq(foundationUnitConversionsTable.active, true)),
     )
     .where(inArray(bomRecipesTable.id, [...recipeIds]));
   for (const r of rows) {

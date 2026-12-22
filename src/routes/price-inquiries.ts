@@ -96,6 +96,7 @@ router.post(
             and(
               eq(foundationUnitConversionsTable.itemId, recipe.foundationItemId),
               eq(foundationUnitConversionsTable.toUnit, foundationItem?.baseUnit ?? ""),
+              eq(foundationUnitConversionsTable.active, true),
             ),
           )
           .limit(1);
