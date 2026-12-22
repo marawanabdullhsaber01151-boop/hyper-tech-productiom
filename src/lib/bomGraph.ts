@@ -1,6 +1,7 @@
 /** @format */
 // تحميل رسم قوائم المواد من القاعدة + حراسة الدورة (ADR 0067). المنطق الحسابي في bomExplosionCore.ts (نقي).
 // ربط المكوّن الوسيط بوصفته: صنف مخزون فئته «وسيط» ← صنفه في البيانات الأساسية ← أحدث وصفة فعّالة (وإلا أحدث وصفة) لنفس الصنف.
+import { loadUnitContexts, stockPerLine } from "./lineUnits";
 import { inArray, sql } from "drizzle-orm";
 import { db, bomRecipesTable, bomRecipeItemsTable, inventoryItemsTable } from "../db";
 import { cycleIfLinked, explodeBom, findCycle, freezeExplosion, piastersOf, type BomLine, type BomRecipe, type RecipeGraph } from "./bomExplosionCore";
@@ -45,6 +46,7 @@ export async function loadBomGraph(executor: Exec = db): Promise<LoadedBom> {
     if (!cur || (r.isActive && !cur.active) || (r.isActive === cur.active && r.id > cur.id)) byFoundation.set(r.foundationItemId, { id: r.id, active: r.isActive });
   }
 
+  const unitCtx = await loadUnitContexts(exec, itemRows.map((i) => i.inventoryItemId));
   const linesByRecipe = new Map<number, BomLine[]>();
   for (const it of itemRows) {
     const iv = it.inventoryItemId !== null ? inv.get(it.inventoryItemId) : undefined;
@@ -52,7 +54,11 @@ export async function loadBomGraph(executor: Exec = db): Promise<LoadedBom> {
     const childRecipeId = isWip && iv?.foundationItemId != null ? (byFoundation.get(iv.foundationItemId)?.id ?? null) : null;
     let cost = piastersOf(it.unitCost) ?? 0;
     // سعر المكوّن لو مش مكتوب على السطر: متوسط تكلفة صنف المخزون (قروش بالتقريب)
-    if (cost <= 0 && iv?.avgCost != null) cost = Math.round(num(iv.avgCost) * 100);
+    // متوسط التكلفة بوحدة المخزون؛ بنحوّله لسعر وحدة السطر (ADR 0075). مفيش تحويل = من غير سعر (NO_COST) بدل سعر غلط
+    if (cost <= 0 && iv?.avgCost != null) {
+      const per = stockPerLine(unitCtx, it.inventoryItemId, it.unit);
+      cost = per === null ? 0 : Math.round(num(iv.avgCost) * 100 * per);
+    }
     const line: BomLine = {
       id: it.id, name: it.materialName, inventoryItemId: it.inventoryItemId, qty: num(it.qty), unit: it.unit,
       unitCostPiasters: cost, scrapPct: num(it.scrapPct), fixedScrapQty: num(it.scrapFixedQty), qtyPerMeter: it.qtyPerMeter === null ? null : num(it.qtyPerMeter),

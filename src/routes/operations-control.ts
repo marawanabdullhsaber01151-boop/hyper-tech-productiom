@@ -1,3 +1,4 @@
+import { loadUnitContexts, lineToStock } from "../lib/lineUnits";
 import { Router } from "express";
 import { z } from "zod";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -147,9 +148,15 @@ async function explodeRecipe(
   const rows = await db.select().from(bomRecipeItemsTable)
     .where(eq(bomRecipeItemsTable.recipeId, recipeId));
   const result: Requirement[] = [];
+  const unitCtx = await loadUnitContexts(db, rows.map((r) => r.inventoryItemId));
   for (const row of rows) {
+    // ADR 0075: الاحتياج بوحدة المخزون (مفيش تحويل = خطأ صريح بدل رقم غلط)
+    const rowStock = lineToStock(unitCtx, row.inventoryItemId, row.unit, row.qty, 6);
+    if (!rowStock.ok) {
+      throw Object.assign(new Error(`وحدة «${row.unit}» في «${row.materialName}» مالهاش تحويل لوحدة المخزون`), { status: 422, code: "LINE_UNIT_UNRESOLVED" });
+    }
     const requiredQty = divideDecimalQuantities(
-      multiplyDecimalQuantities(outputQty, row.qty),
+      multiplyDecimalQuantities(outputQty, rowStock.qty),
       recipe.outputQty || "1",
     );
     const item = await findInventory(row.materialName, row.inventoryItemId);

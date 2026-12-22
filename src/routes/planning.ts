@@ -1,5 +1,6 @@
 /** @format */
 
+import { loadUnitContexts, lineToStock } from "../lib/lineUnits";
 import { Router } from "express";
 import { and, asc, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { db } from "../db";
@@ -100,10 +101,21 @@ router.post("/planning/explode", requireAuth, requireRole(...planningRoles), asy
       db.select().from(bomRecipesTable).where(inArray(bomRecipesTable.id, ids)),
       db.select().from(bomRecipeItemsTable).where(inArray(bomRecipeItemsTable.recipeId, ids)),
     ]);
+    // ADR 0075: كمية كل مكوّن بتتحوّل لوحدة المخزون (6 خانات عشان الكميات الصغيرة ما تضيعش) قبل التجميع والمقارنة بالرصيد
+    const unitCtx = await loadUnitContexts(db, itemRows.map((i) => i.inventoryItemId));
+    const unitBlockers: Array<{ code: "unit_unresolved"; recipeId: number; productName: string | null; materialName: string | null; message: string }> = [];
     const { demands, blockers } = explodeBomLines(lines, recipeRows.map((r) => ({
       id: r.id, productName: r.productName, productCode: r.productCode, outputQty: r.outputQty, isActive: r.isActive,
-      items: itemRows.filter((i) => i.recipeId === r.id).map((i) => ({ id: i.id, inventoryItemId: i.inventoryItemId, materialName: i.materialName, qty: i.qty, unit: i.unit })),
+      items: itemRows.filter((i) => i.recipeId === r.id).flatMap((i) => {
+        const st = lineToStock(unitCtx, i.inventoryItemId, i.unit, i.qty, 6);
+        if (!st.ok) {
+          unitBlockers.push({ code: "unit_unresolved", recipeId: r.id, productName: r.productName, materialName: i.materialName, message: `وحدة «${i.unit}» في «${i.materialName}» مالهاش تحويل لوحدة المخزون. أضف التحويل في البيانات الأساسية أو غيّر وحدة السطر.` });
+          return [];
+        }
+        return [{ id: i.id, inventoryItemId: i.inventoryItemId, materialName: i.materialName, qty: st.qty, unit: st.unit }];
+      }),
     })));
+    blockers.push(...(unitBlockers as unknown as typeof blockers));
     const itemIds = demands.map((d) => d.inventoryItemId);
     const [inventory, supply] = await Promise.all([
       itemIds.length ? db.select().from(inventoryItemsTable).where(inArray(inventoryItemsTable.id, itemIds)) : Promise.resolve([]),

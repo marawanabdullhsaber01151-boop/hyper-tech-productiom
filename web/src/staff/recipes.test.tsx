@@ -16,7 +16,7 @@ const DETAIL = {
   ],
   images: [],
 };
-const LOOKUPS = { products: [{ id: 5, code: "FG-1", name: "بطارية 12 فولت" }, { id: 6, code: "FG-2", name: "بطارية 6 فولت" }], inventory: [{ id: 7, code: "RM-1", name: "رصاص", unit: "kg" }, { id: 8, code: "RM-2", name: "حمض", unit: "لتر" }] };
+const LOOKUPS = { products: [{ id: 5, code: "FG-1", name: "بطارية 12 فولت" }, { id: 6, code: "FG-2", name: "بطارية 6 فولت" }], inventory: [{ id: 7, code: "RM-1", name: "رصاص", unit: "kg" }, { id: 8, code: "RM-2", name: "حمض", unit: "لتر", units: ["لتر", "جالون"] }] };
 let calls: Array<{ key: string; body: unknown }> = [];
 let deleteStatus = 204;
 
@@ -109,6 +109,25 @@ describe("تبويب وصفات التصنيع", () => {
     fireEvent.click(dialog.getByRole("button", { name: "احفظ" }));
     await waitFor(() => expect(calls.some((c) => c.key === "POST /bom/1/items")).toBe(true));
     expect(calls.find((c) => c.key === "POST /bom/1/items")!.body).toMatchObject({ inventoryItemId: 8, materialName: "حمض", qty: "2.5", unit: "لتر", unitCost: "0" });
+  });
+
+  it("وحدة السطر بتتختار من وحدات الصنف (مش كتابة حرة) وبتتبعت زي ما اتختارت", async () => {
+    login("hr_manager");
+    stub();
+    mount();
+    await openFirst();
+    fireEvent.click(await screen.findByRole("button", { name: "إضافة مكوّن" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText(/صنف المخزون/), { target: { value: "8" } });
+    const unit = dialog.getByLabelText(/^الوحدة/) as HTMLSelectElement;
+    expect(unit.tagName).toBe("SELECT");
+    expect(Array.from(unit.options).map((o) => o.value)).toEqual(["لتر", "جالون"]);
+    fireEvent.change(unit, { target: { value: "جالون" } });
+    fireEvent.input(dialog.getByLabelText(/الكمية للدفعة/), { target: { value: "2" } });
+    await waitFor(() => expect((dialog.getByRole("button", { name: "احفظ" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(dialog.getByRole("button", { name: "احفظ" }));
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /bom/1/items")).toBe(true));
+    expect(calls.find((c) => c.key === "POST /bom/1/items")!.body).toMatchObject({ inventoryItemId: 8, unit: "جالون" });
   });
 
   it("مسح وصفة مستخدمة: السيرفر بيرفض والرسالة بتظهر والوصفة بتفضل", async () => {

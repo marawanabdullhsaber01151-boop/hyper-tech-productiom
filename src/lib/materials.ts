@@ -1,5 +1,6 @@
 /** @format */
 
+import { loadUnitContexts, lineToStock } from "./lineUnits";
 import {
   db,
   inventoryItemsTable,
@@ -95,6 +96,11 @@ export type RequiredMaterial = {
   sufficient: boolean;
   /** الوصفة فيها مكوّن بالمتر والأمر من غير طول: الكمية دي ناقصة وماينفعش تتصرف (ADR 0070). */
   lengthMissing?: boolean;
+  /** ADR 0075: كمية ووحدة السطر في الوصفة (للعرض)؛ requestedQty/unit فوق دايمًا بوحدة المخزون. */
+  lineQty?: string;
+  lineUnit?: string;
+  /** وحدة السطر مالهاش تحويل لوحدة المخزون: الكمية مش محسوبة وماينفعش تتصرف. */
+  unitUnresolved?: boolean;
 };
 
 /**
@@ -123,6 +129,7 @@ export async function computeRequiredMaterialsForOrder(
     .where(eq(bomRecipeItemsTable.recipeId, bomRecipeId));
   const inventoryItems = await db.select().from(inventoryItemsTable);
   const invById = new Map(inventoryItems.map((i) => [i.id, i]));
+  const unitCtx = await loadUnitContexts(db, items.map((i) => i.inventoryItemId));
 
   return items
     .filter((i) => i.inventoryItemId !== null)
@@ -140,18 +147,23 @@ export async function computeRequiredMaterialsForOrder(
         scale,
         lengthM ?? null,
       );
-      const requestedQty = need.gross;
       const lengthMissing = need.issues.includes("LENGTH_REQUIRED");
+      // ADR 0075: الاحتياج بيتحوّل لوحدة المخزون قبل المقارنة والصرف (متر ← بكرة مثلًا)
+      const stock = lineToStock(unitCtx, i.inventoryItemId, i.unit, need.gross);
+      const requestedQty = Number(stock.qty);
       const availableQty = inv ? Number(inv.qty) : 0;
       return {
         inventoryItemId: i.inventoryItemId!,
         materialName: i.materialName,
-        requestedQty: requestedQty.toFixed(3),
-        unit: i.unit,
+        requestedQty: stock.qty,
+        unit: stock.unit,
         availableQty: availableQty.toFixed(3),
-        // أمر من غير طول لوصفة فيها مكوّن بالمتر: الكمية ناقصة فمش كفاية أبدًا (بدل ما تتحسب أقل في صمت)
-        sufficient: !lengthMissing && availableQty >= requestedQty,
+        // أمر من غير طول لوصفة فيها مكوّن بالمتر، أو وحدة من غير تحويل: الكمية ناقصة فمش كفاية أبدًا (بدل ما تتحسب غلط في صمت)
+        sufficient: !lengthMissing && stock.ok && availableQty >= requestedQty,
+        lineQty: need.gross.toFixed(3),
+        lineUnit: i.unit,
         ...(lengthMissing ? { lengthMissing: true } : {}),
+        ...(stock.ok ? {} : { unitUnresolved: true }),
       };
     });
 }

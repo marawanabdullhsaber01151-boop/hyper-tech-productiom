@@ -14,7 +14,7 @@ import {
   type RecipeFilter, type RecipeImage, type RecipeItemRow, type RecipeRow,
 } from "./recipesCore";
 
-interface RecipeLookups { products: { id: number; code: string; name: string; itemType?: string; baseUnit?: string }[]; inventory: { id: number; code: string | null; name: string; unit: string | null }[]; loading?: boolean }
+interface RecipeLookups { products: { id: number; code: string; name: string; itemType?: string; baseUnit?: string }[]; inventory: { id: number; code: string | null; name: string; unit: string | null; units?: string[] }[]; loading?: boolean }
 interface RecipeDetail extends RecipeRow { items: RecipeItemRow[]; images: RecipeImage[] }
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -273,10 +273,14 @@ function ItemDialog({ recipeId, row, lookups, onClose, onDone }: { recipeId: num
   });
   const set = (k: "materialName" | "qty" | "unit" | "unitCost" | "scrapPct" | "scrapFixedQty" | "qtyPerMeter") => (e: Event) => setF({ ...f, [k]: val(e) });
   const err = itemError(f);
+  const unitOptions = lookups.inventory.find((i) => String(i.id) === f.inventoryItemId)?.units ?? [];
   const pickInventory = (e: Event) => {
     const id = val(e);
     const it = lookups.inventory.find((i) => String(i.id) === id);
-    setF({ ...f, inventoryItemId: id, materialName: it ? it.name : f.materialName, unit: it?.unit && !f.unit ? it.unit : f.unit });
+    // U3: لو للصنف وحدات معرّفة بنختار منها؛ ولو الوحدة الحالية مش فيها بنرجّع لوحدة المخزون
+    const opts = it?.units ?? [];
+    const keep = opts.length > 0 ? opts.includes(f.unit) : !!f.unit;
+    setF({ ...f, inventoryItemId: id, materialName: it ? it.name : f.materialName, unit: keep ? f.unit : (it?.unit ?? f.unit) });
   };
   const pickImage = async (e: Event) => {
     const input = e.target as HTMLInputElement;
@@ -305,7 +309,13 @@ function ItemDialog({ recipeId, row, lookups, onClose, onDone }: { recipeId: num
         </Field>
         <Field label={t("rcp.i.f.name")} required={!f.inventoryItemId}><Input value={f.materialName} maxLength={180} onInput={set("materialName")} /></Field>
         <Field label={t("rcp.i.f.qty")} required error={f.qty && err === "qty" ? t("rcp.i.err.qty") : undefined} hint={t("rcp.i.f.qtyHint")}><Input inputMode="decimal" value={f.qty} onInput={set("qty")} /></Field>
-        <Field label={t("rcp.i.f.unit")} hint={t("rcp.i.f.unitHint")} required error={f.unit.length > 20 ? t("rcp.i.err.unit") : undefined}><Input value={f.unit} maxLength={20} onInput={set("unit")} /></Field>
+        {unitOptions.length > 0 ? (
+          <Field label={t("rcp.i.f.unit")} hint={unitOptions.length > 1 ? t("rcp.i.f.unitPickHint") : t("rcp.i.f.unitOnlyHint", { unit: unitOptions[0] ?? "" })} required>
+            <Select value={f.unit} options={unitOptions.map((u) => ({ value: u, label: u }))} onChange={set("unit")} />
+          </Field>
+        ) : (
+          <Field label={t("rcp.i.f.unit")} hint={t("rcp.i.f.unitHint")} required error={f.unit.length > 20 ? t("rcp.i.err.unit") : undefined}><Input value={f.unit} maxLength={20} onInput={set("unit")} /></Field>
+        )}
         <Field label={t("rcp.i.f.cost")} error={err === "unitCost" ? t("rcp.i.err.cost") : undefined}><Input inputMode="decimal" value={f.unitCost} onInput={set("unitCost")} /></Field>
         <Field label={t("rcp.i.f.scrap")} hint={t("rcp.i.f.scrapHint")} error={err === "scrapPct" ? t("rcp.i.err.scrap") : undefined}><Input inputMode="decimal" value={f.scrapPct} onInput={set("scrapPct")} /></Field>
         <Field label={t("rcp.i.f.scrapFixed")} hint={t("rcp.i.f.scrapFixedHint")} error={err === "scrapFixedQty" ? t("rcp.i.err.scrapFixed") : undefined}><Input inputMode="decimal" value={f.scrapFixedQty} onInput={set("scrapFixedQty")} /></Field>

@@ -133,3 +133,74 @@ export interface ConversionUsage { recipeLines: number; portalRecipes: number }
 export const canHardDelete = (u: ConversionUsage): boolean => u.recipeLines === 0;
 /** تعديل العامل/الوحدات على تحويل مستخدم لازم سبب في سجل التدقيق. */
 export const needsChangeReason = (u: ConversionUsage): boolean => u.recipeLines > 0 || u.portalRecipes > 0;
+
+/* ───────────── U3 (ADR 0075): وحدة سطر الوصفة ← وحدة المخزون ───────────── */
+
+export interface UnitLink { fromUnit: string; toUnit: string; factor: string }
+
+/** نسبة بين وحدتين كنسبة صحيحة: 1 «من» = n/d «إلى». ما بنستخدمش عائمة ولا بنقرّب في النص. */
+export interface UnitRatio { n: bigint; d: bigint }
+
+export type UnitResolution =
+  | { kind: "same" }
+  | { kind: "ratio"; ratio: UnitRatio; hops: number }
+  | { kind: "none" };
+
+const MAX_HOPS = 3;
+
+/**
+ * يلاقي نسبة التحويل من وحدة السطر لوحدة المخزون عبر تحويلات الصنف (مباشر، أو معكوس، أو عبر وحدة وسيطة، لحد 3 خطوات).
+ * بحث بالعرض (BFS) فالأقصر يكسب؛ لو في طريقين مختلفين بنفس الطول بياخد الأول بترتيب التحويلات (والفحص بيمنع التناقض).
+ */
+export function resolveUnitRatio(fromUnit: string, toUnit: string, links: readonly UnitLink[]): UnitResolution {
+  const from = unitKey(fromUnit), to = unitKey(toUnit);
+  if (from === "" || to === "" || from === to) return { kind: "same" };
+  const edges = new Map<string, Array<{ to: string; r: UnitRatio }>>();
+  const add = (a: string, b: string, r: UnitRatio) => { const l = edges.get(a) ?? []; l.push({ to: b, r }); edges.set(a, l); };
+  for (const l of links) {
+    const f = parseFactor(l.factor);
+    if (f === null) continue;
+    const a = unitKey(l.fromUnit), b = unitKey(l.toUnit);
+    if (a === b) continue;
+    add(a, b, { n: f, d: FACTOR_SCALE });
+    add(b, a, { n: FACTOR_SCALE, d: f });
+  }
+  const seen = new Set<string>([from]);
+  let frontier: Array<{ at: string; r: UnitRatio }> = [{ at: from, r: { n: 1n, d: 1n } }];
+  for (let hops = 1; hops <= MAX_HOPS; hops++) {
+    const next: Array<{ at: string; r: UnitRatio }> = [];
+    for (const cur of frontier) {
+      for (const e of edges.get(cur.at) ?? []) {
+        if (seen.has(e.to)) continue;
+        const r = { n: cur.r.n * e.r.n, d: cur.r.d * e.r.d };
+        if (e.to === to) return { kind: "ratio", ratio: r, hops };
+        seen.add(e.to);
+        next.push({ at: e.to, r });
+      }
+    }
+    frontier = next;
+  }
+  return { kind: "none" };
+}
+
+/** كمية بوحدة السطر ← كمية بوحدة المخزون (نص بـ3 خانات)، تقريب نص لأعلى مرة واحدة. null لو مفيش تحويل أو مدخل غلط. */
+export function applyUnitResolution(qty: string | number, res: UnitResolution, digits: 3 | 6 = 3): string | null {
+  const q = parseMilli(typeof qty === "number" ? qty.toFixed(3) : qty);
+  if (q === null) return null;
+  if (res.kind === "none") return null;
+  const mult = digits === 6 ? 1000n : 1n;
+  const out = res.kind === "same" ? q * mult : (q * mult * res.ratio.n * 2n + res.ratio.d) / (res.ratio.d * 2n);
+  if (digits === 3) return formatMilli(out);
+  const a = out < 0n ? -out : out;
+  return `${out < 0n ? "-" : ""}${a / 1_000_000n}.${String(a % 1_000_000n).padStart(6, "0")}`;
+}
+
+/** كل الوحدات اللي ينفع نختارها لصنف: وحدة المخزون + كل وحدة ليها طريق تحويل ليها. */
+export function selectableUnits(stockUnit: string, links: readonly UnitLink[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (u: string) => { const k = unitKey(u); if (k && !seen.has(k)) { seen.add(k); out.push(normalizeUnitName(u)); } };
+  push(stockUnit);
+  for (const l of links) for (const u of [l.fromUnit, l.toUnit]) if (!seen.has(unitKey(u)) && resolveUnitRatio(u, stockUnit, links).kind !== "none") push(u);
+  return out;
+}

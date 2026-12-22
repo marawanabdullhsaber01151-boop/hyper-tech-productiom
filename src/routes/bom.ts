@@ -1,5 +1,6 @@
 /** @format */
 
+import { loadUnitContexts, lineToStock, unitOptionsFor } from "../lib/lineUnits";
 import { Router } from "express";
 import { eq, and, asc, count, inArray, getTableColumns, sql } from "drizzle-orm";
 import {
@@ -45,6 +46,22 @@ async function assertInventoryItemsExist(tx: Tx, ids: Array<number | null | unde
   const found = await tx.select({ id: inventoryItemsTable.id }).from(inventoryItemsTable).where(inArray(inventoryItemsTable.id, wanted));
   if (found.length !== wanted.length) {
     throw Object.assign(new Error("في مكوّن مربوط بصنف مخزون مش موجود. اختار الصنف من القائمة."), { status: 400 });
+  }
+}
+
+/**
+ * ADR 0075: وحدة السطر لازم تكون وحدة المخزون نفسها أو ليها تحويل معرّف في البيانات الأساسية؛ غير كده 422 بقائمة الوحدات المتاحة.
+ * صنف من غير وحدة مخزون معرّفة بيعدّي (مفيش حاجة نقارن بيها).
+ */
+async function assertLineUnitsResolvable(tx: Tx, lines: Array<{ inventoryItemId?: number | null; unit?: string | null; materialName?: string }>) {
+  const ctxs = await loadUnitContexts(tx, lines.map((l) => l.inventoryItemId));
+  for (const l of lines) {
+    if (typeof l.inventoryItemId !== "number" || !l.unit) continue;
+    const st = lineToStock(ctxs, l.inventoryItemId, l.unit, "1");
+    if (!st.ok) {
+      const units = unitOptionsFor(ctxs.get(l.inventoryItemId));
+      throw Object.assign(new Error(`وحدة «${l.unit}» مالهاش تحويل لوحدة مخزون «${l.materialName ?? "المكوّن"}». الوحدات المتاحة: ${units.join("، ")}. أضف التحويل من البيانات الأساسية لو محتاجها.`), { status: 422, code: "LINE_UNIT_UNRESOLVED", details: { units } });
+    }
   }
 }
 
@@ -136,7 +153,9 @@ router.get(
           .from(inventoryItemsTable)
           .orderBy(asc(inventoryItemsTable.name)),
       ]);
-      res.json({ data: { products, inventory } });
+      // ADR 0075: الوحدات المتاحة لكل صنف (وحدة المخزون + اللي ليها تحويل) عشان الشاشة تختار منها بدل الكتابة الحرة
+      const ctxs = await loadUnitContexts(db, inventory.map((i) => i.id));
+      res.json({ data: { products, inventory: inventory.map((i) => ({ ...i, units: unitOptionsFor(ctxs.get(i.id)) })) } });
     } catch (err) {
       next(err);
     }
@@ -193,6 +212,7 @@ router.post(
       // والإنتاج عليها كان هيستهلك صفر خامات.
       const { recipe, recipeItems } = await db.transaction(async (tx) => {
         await assertInventoryItemsExist(tx, (items ?? []).map((i: { inventoryItemId?: number | null }) => i.inventoryItemId));
+        await assertLineUnitsResolvable(tx, (items ?? []) as Array<{ inventoryItemId?: number | null; unit?: string | null; materialName?: string }>);
         const [created] = await tx
           .insert(bomRecipesTable)
           .values({ ...recipeData, ...foundationFields })
@@ -683,6 +703,7 @@ router.post(
         const [recipe] = await tx.select({ id: bomRecipesTable.id }).from(bomRecipesTable).where(eq(bomRecipesTable.id, recipeId)).for("update").limit(1);
         if (!recipe) throw Object.assign(new Error("الوصفة غير موجودة"), { status: 404 });
         await assertInventoryItemsExist(tx, [data.inventoryItemId]);
+        await assertLineUnitsResolvable(tx, [{ inventoryItemId: data.inventoryItemId, unit: data.unit, materialName: data.materialName }]);
         const [created] = await tx.insert(bomRecipeItemsTable).values({ ...data, recipeId }).returning();
         await assertNoBomCycle(tx);
         await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "bom.item.add", resourceType: "bom_recipe", resourceId: recipeId, afterData: { itemId: created!.id, materialName: created!.materialName, qty: created!.qty, unit: created!.unit }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
@@ -717,6 +738,7 @@ router.patch(
           .limit(1);
         if (!before) throw Object.assign(new Error("المكوّن غير موجود في الوصفة دي"), { status: 404 });
         await assertInventoryItemsExist(tx, [data.inventoryItemId]);
+        await assertLineUnitsResolvable(tx, [{ inventoryItemId: data.inventoryItemId ?? before.inventoryItemId, unit: data.unit ?? before.unit, materialName: data.materialName ?? before.materialName }]);
         const [row] = await tx.update(bomRecipeItemsTable).set(data).where(eq(bomRecipeItemsTable.id, itemId)).returning();
         await assertNoBomCycle(tx);
         await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "bom.item.update", resourceType: "bom_recipe", resourceId: recipeId, beforeData: { itemId, qty: before.qty, unit: before.unit, inventoryItemId: before.inventoryItemId, isFeatured: before.isFeatured }, afterData: { qty: row!.qty, unit: row!.unit, inventoryItemId: row!.inventoryItemId, isFeatured: row!.isFeatured }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
