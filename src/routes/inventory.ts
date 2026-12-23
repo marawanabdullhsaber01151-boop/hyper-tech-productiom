@@ -6,7 +6,9 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db, inventoryItemsTable, insertInventoryItemSchema } from "../db";
 import { bomRecipeItemsTable, bomRecipesTable, contactsTable, foundationItemsTable, foundationUnitConversionsTable, productionWorkflowOrdersTable } from "../db/schema";
-import { entryUnitsFor, loadUnitContexts } from "../lib/lineUnits";
+import { entryUnitsFor, loadFoundationUnitContext, loadUnitContexts, stockPriceOf } from "../lib/lineUnits";
+import { roundPrice2 } from "../lib/unitConversionCore";
+import { FIELD_VISIBILITY } from "../lib/fieldMasking";
 import { ACTIVE_PRODUCTION_STATUSES, STOCK_USAGE_ROLES, shapeUsage } from "../lib/stockUsage";
 import { foundationTypeToCategory } from "../lib/stockManual";
 import {
@@ -135,7 +137,8 @@ router.get(
   },
 );
 
-// GET /api/v1/inventory/:id/entry-units — وحدات الإدخال/الصرف المتاحة للصنف (فاضية لو مفيش وحدة بديلة)
+// GET /api/v1/inventory/:id/entry-units — وحدات الإدخال/الصرف المتاحة للصنف + سعر وحدة المخزون لمن يحق له يشوفه (U7)
+// السعر: متوسط التكلفة للإدارة العليا (لو > 0)، وإلا سعر الوحدة المرجعي لأدوار المخزن؛ الباقي null.
 router.get(
   "/inventory/:id/entry-units",
   requireAuth,
@@ -145,7 +148,13 @@ router.get(
       const id = parseIdParam(req.params.id, res);
       if (id === null) return;
       const ctxs = await loadUnitContexts(db, [id]);
-      res.json(entryUnitsFor(ctxs.get(id)));
+      const [row] = await db.select({ unitPrice: inventoryItemsTable.unitPrice, avgCost: inventoryItemsTable.avgCost }).from(inventoryItemsTable).where(eq(inventoryItemsTable.id, id)).limit(1);
+      const role = req.user!.role;
+      const vis = FIELD_VISIBILITY.inventory_items ?? {};
+      let cost: string | null = null;
+      if (row && (vis.avgCost ?? []).includes(role) && Number(row.avgCost) > 0) cost = String(row.avgCost);
+      else if (row && (vis.unitPrice ?? []).includes(role) && Number(row.unitPrice) > 0) cost = String(row.unitPrice);
+      res.json({ units: entryUnitsFor(ctxs.get(id)), cost });
     } catch (err) {
       next(err);
     }
@@ -236,6 +245,16 @@ router.post(
           res.status(409).json({ error: { message: "الصنف ده متسجّل في المخزون بالفعل" } });
           return;
         }
+      }
+      // U7: السعر المكتوب ممكن يكون بوحدة إدخال غير وحدة المخزون (سعر البكرة مثلًا). بنحوّله هنا لسعر وحدة المخزون (خانتين للعمود المرجعي)
+      const priceUnit = typeof (req.body as { priceUnit?: unknown } | undefined)?.priceUnit === "string" ? String((req.body as { priceUnit: string }).priceUnit).trim() : "";
+      if (priceUnit && data.foundationItemId) {
+        const [src] = await db.select({ baseUnit: foundationItemsTable.baseUnit }).from(foundationItemsTable).where(eq(foundationItemsTable.id, data.foundationItemId)).limit(1);
+        const ctx = await loadFoundationUnitContext(db, data.foundationItemId, src?.baseUnit ?? null);
+        const per = stockPriceOf(ctx, priceUnit, data.unitPrice);
+        const rounded = per === null ? null : roundPrice2(per);
+        if (rounded === null) throw Object.assign(new Error(`مفيش تحويل من «${priceUnit}» لوحدة الصنف، أو السعر غلط`), { status: 422, code: "ENTRY_UNIT_UNRESOLVED" });
+        data.unitPrice = rounded;
       }
       const [created] = await db
         .insert(inventoryItemsTable)

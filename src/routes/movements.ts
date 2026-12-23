@@ -25,6 +25,8 @@ import { PERMISSIONS } from "../lib/permissions";
 import { assertReferencedMovement } from "../lib/phase0";
 import { withManualReference } from "../lib/stockManual";
 import { convertEntry, loadUnitContexts } from "../lib/lineUnits";
+import { updateAverageCost } from "../lib/inventoryCost";
+import { FIELD_VISIBILITY } from "../lib/fieldMasking";
 
 const router = Router();
 
@@ -222,7 +224,14 @@ router.post(
         entry = { qty: conv.qty, unitPrice: conv.unitPrice, note: conv.note };
       }
 
+      // U7: سعر الإدخال اليدوي (بعد تحويله لوحدة المخزون) بيغذّي متوسط تكلفة الصنف، فالوصفة بتسعّر منه من غير إعادة كتابة.
+      // الإدارة العليا بس (متوسط التكلفة تكلفة الشركة، FIELD_VISIBILITY)؛ غيرهم السعر بيتسجّل على الحركة بس.
+      const priceRaw = entry.unitPrice === undefined || entry.unitPrice === null ? "" : String(entry.unitPrice).trim();
+      if (priceRaw !== "" && !/^\d+(\.\d{1,4})?$/.test(priceRaw)) throw fail(400, "السعر لازم يكون رقم (لحد 4 أرقام عشرية)");
+      const feedsCost = data.movementType === "in" && data.referenceType === "adjustment" && priceRaw !== "" && Number(priceRaw) > 0 && (FIELD_VISIBILITY.inventory_items?.avgCost ?? []).includes(req.user!.role);
+
       const created = await db.transaction(async (tx) => {
+        if (feedsCost) await updateAverageCost(tx, data.inventoryItemId, entry.qty, priceRaw);
         return applyStockMovement(tx, {
           warehouseId: data.warehouseId ?? null,
           inventoryItemId: data.inventoryItemId,

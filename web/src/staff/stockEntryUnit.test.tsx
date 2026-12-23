@@ -9,6 +9,7 @@ const MovementDialog = (p: P<typeof MovementDialogRaw>) => <ToastProvider><Movem
 const ItemEditor = (p: P<typeof ItemEditorRaw>) => <ToastProvider><ItemEditorRaw {...p} /></ToastProvider>;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const UNITS = [{ unit: "متر", stockPerUnit: "1.000000" }, { unit: "كيلو", stockPerUnit: "33.000000" }, { unit: "بكرة", stockPerUnit: "500.000000" }];
+const ITEM_P: StockItem = { id: 7, code: "01012", name: "شعر نحاس", category: "raw_material", unit: "متر", qty: "100", reservedQty: "0", availableQty: "100", minQty: "0", unitPrice: "0" };
 const ITEM: StockItem = { id: 7, code: "01012", name: "شعر نحاس", category: "raw_material", unit: "متر", qty: "100", reservedQty: "0", availableQty: "100", minQty: "0" };
 
 beforeEach(() => {
@@ -100,5 +101,85 @@ describe("صنف جديد: الرصيد الافتتاحي بوحدة بديلة
     await waitFor(() => expect(link.querySelectorAll("option").length).toBeGreaterThan(1));
     fireEvent.change(link, { target: { value: "4" } });
     expect(await screen.findByText(/ضيف لها تحويل في «البيانات الأساسية»/)).toBeTruthy();
+  });
+});
+
+describe("سعر الإدخال بالوحدات (U7)", () => {
+  const setup = (posts: Array<Record<string, unknown>>, withUnits = UNITS) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posts.push(JSON.parse(String(init.body))); return json({ id: 1 }, 201); }
+      return String(url).includes("/entry-units") ? json({ units: withUnits, cost: null }) : json({ data: [] });
+    }));
+
+  it("سعر البكرة 2000 و3 بكرة: بيظهر سعر المتر والكيلو والإجمالي وبيتبعت السعر بوحدة الإدخال", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    setup(posts);
+    render(<MovementDialog item={ITEM_P} type="in" onClose={() => {}} onDone={() => {}} />);
+    fireEvent.change(await screen.findByLabelText(/وحدة الإدخال/), { target: { value: "بكرة" } });
+    fireEvent.input(screen.getByLabelText(/^الكمية/), { target: { value: "3" } });
+    fireEvent.input(screen.getByLabelText(/^سعر بكرة/), { target: { value: "2000" } });
+    expect(await screen.findByText(/سعر متر: 4 جنيه/)).toBeTruthy();
+    expect(screen.getByText(/سعر كيلو: 132 جنيه/)).toBeTruthy();
+    expect(screen.getByText(/القيمة 6,000 جنيه/)).toBeTruthy();
+    fireEvent.input(screen.getByLabelText(/^السبب/), { target: { value: "استلام" } });
+    fireEvent.click(screen.getByRole("button", { name: /سجّل الحركة/ }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ qty: "3", unit: "بكرة", unitPrice: "2000" });
+  });
+
+  it("كتابة الإجمالي بتحسب سعر الوحدة (6000 ÷ 3 = 2000)", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    setup(posts, [{ unit: "متر", stockPerUnit: "1.000000" }, { unit: "بكرة", stockPerUnit: "200.000000" }]);
+    render(<MovementDialog item={ITEM_P} type="in" onClose={() => {}} onDone={() => {}} />);
+    fireEvent.change(await screen.findByLabelText(/وحدة الإدخال/), { target: { value: "بكرة" } });
+    fireEvent.input(screen.getByLabelText(/^الكمية/), { target: { value: "3" } });
+    fireEvent.input(screen.getByLabelText(/^الإجمالي/), { target: { value: "6000" } });
+    expect(await screen.findByText(/سعر متر: 10 جنيه/)).toBeTruthy();
+    expect((screen.getByLabelText(/^سعر بكرة/) as HTMLInputElement).value).toBe("2000");
+    fireEvent.input(screen.getByLabelText(/^السبب/), { target: { value: "استلام" } });
+    fireEvent.click(screen.getByRole("button", { name: /سجّل الحركة/ }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ unit: "بكرة", unitPrice: "2000" });
+  });
+
+  it("دور من غير صلاحية السعر: مفيش خانات سعر ولا unitPrice في الطلب", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    setup(posts);
+    render(<MovementDialog item={ITEM} type="in" onClose={() => {}} onDone={() => {}} />);
+    await screen.findByLabelText(/وحدة الإدخال/);
+    expect(screen.queryByLabelText(/^الإجمالي/)).toBeNull();
+    fireEvent.input(screen.getByLabelText(/^الكمية/), { target: { value: "1" } });
+    fireEvent.input(screen.getByLabelText(/^السبب/), { target: { value: "استلام" } });
+    fireEvent.click(screen.getByRole("button", { name: /سجّل الحركة/ }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).not.toHaveProperty("unitPrice");
+  });
+
+  it("الصرف مفيهوش سعر", async () => {
+    setup([]);
+    render(<MovementDialog item={ITEM_P} type="out" onClose={() => {}} onDone={() => {}} />);
+    await screen.findByLabelText(/وحدة الإدخال/);
+    expect(screen.queryByLabelText(/^الإجمالي/)).toBeNull();
+  });
+
+  it("صنف جديد: سعر البكرة بيتبعت مع وحدته (priceUnit) وسعر الرصيد الافتتاحي بوحدة الإدخال", async () => {
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posts.push({ url: String(url), body: JSON.parse(String(init.body)) }); return json({ id: 55 }, 201); }
+      if (String(url).includes("/inventory/link-options")) return json([{ id: 3, code: "01012", name: "شعر نحاس", itemType: "raw_material", baseUnit: "متر", minStock: "0", category: "raw_material", units: [{ unit: "متر", stockPerUnit: "1.000000" }, { unit: "بكرة", stockPerUnit: "200.000000" }] }]);
+      return json({ data: [] });
+    }));
+    render(<ItemEditor suppliers={[]} onClose={() => {}} onSaved={() => {}} />);
+    const link = (await screen.findByLabelText(/الصنف من البيانات الأساسية/)) as HTMLSelectElement;
+    await waitFor(() => expect(link.querySelectorAll("option").length).toBeGreaterThan(1));
+    fireEvent.change(link, { target: { value: "3" } });
+    fireEvent.change(await screen.findByLabelText(/وحدة الإدخال/), { target: { value: "بكرة" } });
+    fireEvent.input(screen.getByLabelText(/الكمية الافتتاحية/), { target: { value: "3" } });
+    fireEvent.input(screen.getByLabelText(/^سعر بكرة/), { target: { value: "2000" } });
+    expect(await screen.findByText(/سعر متر: 10 جنيه/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /احفظ/ }));
+    await waitFor(() => expect(posts.length).toBe(2));
+    expect(posts[0]!.body).toMatchObject({ unitPrice: "2000", priceUnit: "بكرة" });
+    expect(posts[1]!.body).toMatchObject({ inventoryItemId: 55, qty: "3", unit: "بكرة", unitPrice: "2000" });
   });
 });

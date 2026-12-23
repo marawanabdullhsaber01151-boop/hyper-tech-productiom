@@ -119,7 +119,22 @@ export function convertEntry(ctxs: UnitContexts, inventoryItemId: number, unit: 
   let price: string | null | undefined = unitPrice;
   if (unitPrice !== undefined && unitPrice !== null && unitPrice.trim() !== "") {
     price = convertUnitPrice(unitPrice.trim(), resolution);
-    if (price === null) return { ok: false, code: "ENTRY_PRICE_INVALID", message: "السعر لازم يكون رقم (لحد خانتين عشريتين)" };
+    if (price === null) return { ok: false, code: "ENTRY_PRICE_INVALID", message: "السعر لازم يكون رقم (لحد 4 أرقام عشرية)" };
   }
   return { ok: true, qty: stockQty, unitPrice: price, note: `المُدخل: ${qty.trim()} ${normalizeUnitName(unit)}` };
+}
+
+/** سياق وحدات صنف أساسي لسه ماتسجّلش في المخزون (وحدته الأساسية + تحويلاته الفعّالة). */
+export async function loadFoundationUnitContext(exec: Exec, foundationItemId: number, baseUnit: string | null): Promise<ItemUnitContext> {
+  const convs = await exec
+    .select({ fromUnit: foundationUnitConversionsTable.fromUnit, toUnit: foundationUnitConversionsTable.toUnit, factor: foundationUnitConversionsTable.factor })
+    .from(foundationUnitConversionsTable)
+    .where(and(eq(foundationUnitConversionsTable.itemId, foundationItemId), eq(foundationUnitConversionsTable.active, true)));
+  return { stockUnit: baseUnit && baseUnit.trim() !== "" ? baseUnit : null, links: convs.map((c) => ({ fromUnit: c.fromUnit, toUnit: c.toUnit, factor: String(c.factor) })) };
+}
+
+/** سعر بوحدة إدخال ← سعر وحدة المخزون (4 خانات). null لو الوحدة مالهاش تحويل أو السعر غلط. من غير وحدة/نفس الوحدة: السعر زي ما هو (بـ4 خانات). */
+export function stockPriceOf(ctx: ItemUnitContext, unit: string | null | undefined, price: string): string | null {
+  const res: UnitResolution = !unit || ctx.stockUnit === null || unitKey(unit) === unitKey(ctx.stockUnit) ? { kind: "same" } : resolveUnitRatio(unit, ctx.stockUnit, ctx.links);
+  return convertUnitPrice(price, res);
 }

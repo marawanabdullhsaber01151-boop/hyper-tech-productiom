@@ -12,13 +12,14 @@ import { formatDateTime, formatNumber } from "../lib/format";
 import { adjustmentFor, fillPct, moveError, reorderQty, stockValue, type Movement, type StockItem } from "./stockCore";
 import { printItemReport } from "./stockPrint";
 import { normNum } from "./salesCore";
-import { isAltUnit, parseEntryUnits, previewStockQty, type EntryUnit } from "./entryUnitCore";
+import { EMPTY_PRICE, effectivePrice, isAltUnit, parseEntryCost, parseEntryUnits, priceInUnit, previewStockQty, qtyInUnit, stockPriceOf, totalFromPrice, type EntryUnit, type PriceInput } from "./entryUnitCore";
 import { WarehousePick } from "./WarehousePick";
 
 const CATS = ["raw_material", "wip", "finished_good"] as const;
 const unitOf = (i: Pick<StockItem, "unit">) => i.unit ?? "";
 const fmt = (v: string | number) => formatNumber(Number(v) || 0);
 const val = (e: Event) => (e.target as HTMLInputElement).value;
+const fmtP = (v: string) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 }).format(Number(v) || 0);
 
 /** حالة الصنف (نفس منطق الشاشة الرئيسية) — اتكرر هنا عشان نتجنب import دائري. */
 export function itemState(i: Pick<StockItem, "qty" | "minQty">): "out" | "low" | "ok" {
@@ -46,6 +47,48 @@ function EntryUnitPick({ units, value, onChange, qty, stockUnit }: { units: Entr
   );
 }
 
+/** سعر الإدخال (U7): سعر وحدة الإدخال أو الإجمالي (واحد منهم والتاني بيتحسب) + سعر كل وحدة + الكمية والقيمة. اختياري. */
+function EntryPricePanel({ units, stockUnit, unit, qty, value, onChange, showErr }: { units: EntryUnit[]; stockUnit: string; unit: string; qty: string; value: PriceInput; onChange: (p: PriceInput) => void; showErr?: boolean }) {
+  const list: EntryUnit[] = units.length > 1 ? units : [{ unit: stockUnit, stockPerUnit: "1.000000" }];
+  const chosen = unit || list[0]!.unit;
+  const per = list.find((u) => u.unit === chosen)?.stockPerUnit ?? "1.000000";
+  const q = normNum(qty);
+  const eff = effectivePrice(value, q);
+  const typed = value.src === "price" ? value.price.trim() : value.total.trim();
+  const bad = typed !== "" && (value.src === "price" ? !/^\d+(?:\.\d{1,4})?$/.test(normNum(typed)) : !/^\d+(?:\.\d{1,2})?$/.test(normNum(typed)));
+  const shownPrice = value.src === "price" ? value.price : eff ?? "";
+  const shownTotal = value.src === "total" ? value.total : eff ? totalFromPrice(eff, q) ?? "" : "";
+  const sp = eff ? stockPriceOf(eff, per) : null;
+  const stockQty = previewStockQty(q, per);
+  const totalV = eff ? totalFromPrice(eff, q) : null;
+  return (
+    <>
+      <Field label={t("inv.price.unit", { unit: chosen })} optional hint={t("inv.price.hint")} error={showErr && bad ? t("inv.price.err") : null}>
+        <Input inputMode="decimal" value={shownPrice} onInput={(e) => onChange({ src: "price", price: normNum(val(e)), total: "" })} />
+      </Field>
+      <Field label={t("inv.price.total")} optional>
+        <Input inputMode="decimal" value={shownTotal} onInput={(e) => onChange({ src: "total", price: "", total: normNum(val(e)) })} />
+      </Field>
+      {sp ? (
+        <div class="inv-preview">
+          {list.map((u) => {
+            const p = priceInUnit(sp, u.stockPerUnit);
+            return p ? <div key={u.unit}>{t("inv.price.row", { unit: u.unit, p: fmtP(p) })}</div> : null;
+          })}
+          {stockQty !== null && totalV !== null
+            ? <div>{stockUnit && chosen !== stockUnit ? t("inv.price.sumAlt", { q: fmt(q), unit: chosen, s: fmt(stockQty), su: stockUnit, v: fmtP(totalV) }) : t("inv.price.sum", { q: fmt(stockQty), unit: stockUnit, v: fmtP(totalV) })}</div>
+            : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+const priceBad = (p: PriceInput): boolean => {
+  const typed = p.src === "price" ? p.price.trim() : p.total.trim();
+  return typed !== "" && (p.src === "price" ? !/^\d+(?:\.\d{1,4})?$/.test(typed) : !/^\d+(?:\.\d{1,2})?$/.test(typed));
+};
+
 /* ---------- حركة يدوية: استلام / صرف ---------- */
 export function MovementDialog({ item, type, onClose, onDone }: { item: StockItem; type: "in" | "out"; onClose: () => void; onDone: () => void }) {
   const act = useAct();
@@ -54,14 +97,17 @@ export function MovementDialog({ item, type, onClose, onDone }: { item: StockIte
   const [wh, setWh] = useState("");
   const [tried, setTried] = useState(false);
   const [eu, setEu] = useState("");
+  const [pr, setPr] = useState<PriceInput>(EMPTY_PRICE);
   const unitsQ = useQuery((signal) => api.get<unknown>(`/inventory/${item.id}/entry-units`, { signal }), [item.id]);
   const units = useMemo(() => parseEntryUnits(unitsQ.data), [unitsQ.data]);
+  // الأسعار بتظهر لمن يشوف سعر الصنف بس، وفي الاستلام بس
+  const canPrice = type === "in" && item.unitPrice !== undefined;
   const alt = isAltUnit(units, eu);
   const altPer = units.find((u) => u.unit === eu)?.stockPerUnit;
   // الكمية بوحدة المخزون (للمراجعة والرصيد بعد الحركة)؛ لو الإدخال غلط بنسيبه عشان رسالة الخطأ تظهر
   const stockQty = alt && altPer ? previewStockQty(normNum(qty), altPer) ?? qty : qty;
   const cur = Number(item.qty) || 0;
-  const err = moveError(type, stockQty, cur, reason);
+  const err = moveError(type, stockQty, cur, reason) ?? (canPrice && priceBad(pr) ? "price" : null);
   const after = (() => {
     const q = Number(normNum(stockQty));
     if (!(q > 0)) return null;
@@ -73,7 +119,7 @@ export function MovementDialog({ item, type, onClose, onDone }: { item: StockIte
     const q = normNum(qty);
     const ok = await act.run(
       async () => {
-        await api.post("/stock-movements", { inventoryItemId: item.id, movementType: type, qty: q, referenceType: "adjustment", notes: reason.trim(), ...(alt ? { unit: eu } : {}), ...(wh ? { warehouseId: Number(wh) } : {}) });
+        await api.post("/stock-movements", { inventoryItemId: item.id, movementType: type, qty: q, referenceType: "adjustment", notes: reason.trim(), ...(alt ? { unit: eu } : {}), ...(canPrice && effectivePrice(pr, q) ? { unitPrice: effectivePrice(pr, q) } : {}), ...(wh ? { warehouseId: Number(wh) } : {}) });
         return true;
       },
       t(type === "in" ? "inv.move.done.in" : "inv.move.done.out", alt ? { q: fmt(normNum(stockQty)), unit: unitOf(item) } : { q: fmt(q), unit: unitOf(item) }),
@@ -99,6 +145,7 @@ export function MovementDialog({ item, type, onClose, onDone }: { item: StockIte
         <Field label={t("inv.move.qty")} required error={tried && err === "qty" ? t("inv.move.err.qty") : tried && err === "insufficient" ? t("inv.move.err.insufficient", { q: fmt(cur) }) : null}>
           <Input inputMode="decimal" value={qty} onInput={(e) => setQty(val(e))} />
         </Field>
+        {canPrice ? <EntryPricePanel units={units} stockUnit={unitOf(item)} unit={eu} qty={qty} value={pr} onChange={setPr} showErr={tried} /> : null}
         <WarehousePick category={item.category} value={wh} onChange={setWh} />
         <Field label={t("inv.move.reason")} required hint={t("inv.move.reason.hint")} error={tried && err === "reason" ? t("inv.move.err.reason") : null}>
           <Input value={reason} onInput={(e) => setReason(val(e))} />
@@ -188,6 +235,7 @@ export function ItemEditor({ item, suppliers, onClose, onSaved }: { item?: Stock
   const [cat, setCat] = useState(item?.category ?? "raw_material");
   const [qty0, setQty0] = useState("");
   const [eu0, setEu0] = useState("");
+  const [pr0, setPr0] = useState<PriceInput>(EMPTY_PRICE);
   const [min, setMin] = useState(item ? String(Number(item.minQty) || 0) : "0");
   const [price, setPrice] = useState(item?.unitPrice !== undefined ? String(Number(item.unitPrice) || 0) : "0");
   const [supplier, setSupplier] = useState(item?.supplierId ? String(item.supplierId) : "");
@@ -205,6 +253,7 @@ export function ItemEditor({ item, suppliers, onClose, onSaved }: { item?: Stock
     setCat(l.category);
     setMin(String(Number(l.minStock) || 0));
     setEu0("");
+    setPr0(EMPTY_PRICE);
   };
   const picked = (links.data ?? []).find((x) => String(x.id) === pick);
   const units0 = useMemo(() => parseEntryUnits(picked?.units), [picked]);
@@ -215,7 +264,7 @@ export function ItemEditor({ item, suppliers, onClose, onSaved }: { item?: Stock
     link: !editing && !pick,
     name: !name.trim(),
     min: !okNum(min),
-    price: !okNum(price),
+    price: editing ? !okNum(price) : priceBad(pr0),
     qty0: !editing && qty0.trim() !== "" && !okNum(qty0),
     lead: lead.trim() !== "" && !/^\d{1,3}$/.test(normNum(lead)),
   };
@@ -237,14 +286,15 @@ export function ItemEditor({ item, suppliers, onClose, onSaved }: { item?: Stock
             unit: unit.trim() || null,
             category: cat,
             minQty: normNum(min),
-            unitPrice: normNum(price),
+            unitPrice: effectivePrice(pr0, normNum(qty0)) ?? "0",
+            ...(alt0 && per0 ? { priceUnit: eu0 } : {}),
             foundationItemId: Number(pick),
             supplierId: supplier ? Number(supplier) : null,
             leadDays: lead.trim() ? Number(normNum(lead)) : null,
           });
           const open = normNum(qty0);
           if (open && Number(open) > 0) {
-            await api.post("/stock-movements", { inventoryItemId: created.id, movementType: "in", qty: open, referenceType: "adjustment", notes: t("inv.ed.opening"), ...(alt0 && per0 ? { unit: eu0 } : {}) });
+            await api.post("/stock-movements", { inventoryItemId: created.id, movementType: "in", qty: open, referenceType: "adjustment", notes: t("inv.ed.opening"), ...(alt0 && per0 ? { unit: eu0 } : {}), ...(effectivePrice(pr0, open) ? { unitPrice: effectivePrice(pr0, open) } : {}) });
           }
         }
         return true;
@@ -293,9 +343,11 @@ export function ItemEditor({ item, suppliers, onClose, onSaved }: { item?: Stock
           <Field label={t("inv.ed.min")} disabled={linked || !editing} error={tried && errs.min ? t("inv.ed.err.num") : null}>
             <Input inputMode="decimal" value={min} onInput={(e) => setMin(val(e))} />
           </Field>
-          <Field label={t("inv.ed.price")} error={tried && errs.price ? t("inv.ed.err.num") : null}>
-            <Input inputMode="decimal" value={price} onInput={(e) => setPrice(val(e))} />
-          </Field>
+          {editing ? (
+            <Field label={t("inv.ed.price")} error={tried && errs.price ? t("inv.ed.err.num") : null}>
+              <Input inputMode="decimal" value={price} onInput={(e) => setPrice(val(e))} />
+            </Field>
+          ) : null}
           <Field label={t("inv.ed.supplier")} optional>
             <Select value={supplier} placeholder={t("inv.ed.supplier.none")} options={suppliers.map((x) => ({ value: String(x.id), label: x.name }))} onChange={(e) => setSupplier((e.target as HTMLSelectElement).value)} />
           </Field>
@@ -308,6 +360,7 @@ export function ItemEditor({ item, suppliers, onClose, onSaved }: { item?: Stock
               <Field label={t("inv.ed.qty0")} optional error={tried && errs.qty0 ? t("inv.ed.err.num") : null}>
                 <Input inputMode="decimal" value={qty0} onInput={(e) => setQty0(val(e))} />
               </Field>
+              {pick ? <EntryPricePanel units={units0} stockUnit={unit} unit={eu0} qty={qty0} value={pr0} onChange={setPr0} showErr={tried} /> : null}
               {pick && units0.length < 2 ? <p class="inv-muted">{t("inv.unit.add")}</p> : null}
             </>
           ) : null}
@@ -345,6 +398,11 @@ export function ItemDrawer({ item, supplierName, onClose, onIn, onOut, onCount, 
   // مسار مخصوص لدرج الصنف (/stock-movements بقى للتجميع، وشكله {items,next} ومحجوز للإدارة).
   const recent = useQuery((signal) => api.get<{ items: Movement[] }>(`/inventory/${item.id}/recent-movements`, { signal }), [item.id, item.qty]);
   const recentRows = recent.data?.items ?? [];
+  // U7: السعر والرصيد بكل وحدة من وحدات الصنف (لمن يشوف السعر بس؛ لو الطلب اترفض بنسيبه فاضي)
+  const priced = item.unitPrice !== undefined;
+  const uq = useQuery((signal) => (priced ? api.get<unknown>(`/inventory/${item.id}/entry-units`, { signal }) : Promise.resolve(null)), [item.id, item.qty]);
+  const uUnits = parseEntryUnits(uq.data);
+  const uCost = parseEntryCost(uq.data);
   const s = itemState(item);
   const v = stockValue(item);
   const need = reorderQty(Number(item.qty), Number(item.minQty));
@@ -407,6 +465,18 @@ export function ItemDrawer({ item, supplierName, onClose, onIn, onOut, onCount, 
             <div><dt>{t("inv.drawer.supplier")}</dt><dd>{sup ?? "—"}</dd></div>
             <div><dt>{t("inv.drawer.lead")}</dt><dd>{lead ? t("inv.drawer.lead.days", { n: lead }) : "—"}</dd></div>
           </dl>
+          {uUnits.length > 1 && uCost ? (
+            <>
+              <h3 class="inv-h">{t("inv.drawer.unitPrices")}</h3>
+              <dl class="inv-facts">
+                {uUnits.map((u) => {
+                  const p = priceInUnit(uCost, u.stockPerUnit);
+                  const q = qtyInUnit(String(item.qty), u.stockPerUnit);
+                  return p && q ? <div key={u.unit}><dt>{u.unit}</dt><dd>{t("inv.drawer.unitRow", { p: fmtP(p), q: fmt(q) })}</dd></div> : null;
+                })}
+              </dl>
+            </>
+          ) : null}
           <h3 class="inv-h">{t("inv.usage.bom")}</h3>
           {usage.loading && !usage.data ? <Skeleton lines={2} /> : null}
           {usage.error ? <InlineAlert tone="warn">{t("inv.usage.err")}</InlineAlert> : null}

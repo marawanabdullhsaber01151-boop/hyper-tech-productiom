@@ -8,13 +8,14 @@ import { t, type CopyKey } from "../copy";
 import { Button, Checkbox, ConfirmDialog, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, Stat, StatusPill, Textarea, type Column } from "../design/components";
 import { Plus } from "../design/icons";
 import { RecipeTree } from "./RecipeTree";
+import { priceInUnit } from "./entryUnitCore";
 import { formatMoney, formatNumber } from "../lib/format";
 import {
   canEditRecipes, costSummary, filterRecipes, imageError, itemError, itemPayload, joinNames, moveImage, piastersToEgp, recipeError, recipePayload, recipeStats, secondaryIds, unlinkedItems,
   type RecipeFilter, type RecipeImage, type RecipeItemRow, type RecipeRow,
 } from "./recipesCore";
 
-interface RecipeLookups { products: { id: number; code: string; name: string; itemType?: string; baseUnit?: string }[]; inventory: { id: number; code: string | null; name: string; unit: string | null; units?: string[] }[]; loading?: boolean }
+interface RecipeLookups { products: { id: number; code: string; name: string; itemType?: string; baseUnit?: string }[]; inventory: { id: number; code: string | null; name: string; unit: string | null; units?: string[]; cost?: string | null; unitRatios?: Record<string, string> }[]; loading?: boolean }
 interface RecipeDetail extends RecipeRow { items: RecipeItemRow[]; images: RecipeImage[] }
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -273,7 +274,17 @@ function ItemDialog({ recipeId, row, lookups, onClose, onDone }: { recipeId: num
   });
   const set = (k: "materialName" | "qty" | "unit" | "unitCost" | "scrapPct" | "scrapFixedQty" | "qtyPerMeter") => (e: Event) => setF({ ...f, [k]: val(e) });
   const err = itemError(f);
-  const unitOptions = lookups.inventory.find((i) => String(i.id) === f.inventoryItemId)?.units ?? [];
+  const pickedInv = lookups.inventory.find((i) => String(i.id) === f.inventoryItemId);
+  const unitOptions = pickedInv?.units ?? [];
+  // U7: سعر المخزن بوحدة السطر (وباقي وحدات الصنف) من غير كتابة؛ بيتستخدم لو خانة السعر فاضية
+  const stockPriceRows = (() => {
+    const c = pickedInv?.cost;
+    if (!c) return null;
+    const ratios = { ...(pickedInv?.unit ? { [pickedInv.unit]: "1.000000" } : {}), ...(pickedInv?.unitRatios ?? {}) };
+    const order = [f.unit, ...Object.keys(ratios)].filter((u, i, a) => u && ratios[u] && a.indexOf(u) === i);
+    const rows = order.map((u) => { const p = priceInUnit(c, ratios[u]!); return p ? t("rcp.i.f.costStockRow", { unit: u, p: String(Number(p)) }) : null; }).filter((x): x is string => x !== null);
+    return rows.length ? rows.join(t("rcp.i.f.costStockSep")) : null;
+  })();
   const pickInventory = (e: Event) => {
     const id = val(e);
     const it = lookups.inventory.find((i) => String(i.id) === id);
@@ -316,7 +327,7 @@ function ItemDialog({ recipeId, row, lookups, onClose, onDone }: { recipeId: num
         ) : (
           <Field label={t("rcp.i.f.unit")} hint={t("rcp.i.f.unitHint")} required error={f.unit.length > 20 ? t("rcp.i.err.unit") : undefined}><Input value={f.unit} maxLength={20} onInput={set("unit")} /></Field>
         )}
-        <Field label={t("rcp.i.f.cost")} error={err === "unitCost" ? t("rcp.i.err.cost") : undefined}><Input inputMode="decimal" value={f.unitCost} onInput={set("unitCost")} /></Field>
+        <Field label={t("rcp.i.f.cost")} hint={stockPriceRows ? t("rcp.i.f.costStock", { rows: stockPriceRows }) : undefined} error={err === "unitCost" ? t("rcp.i.err.cost") : undefined}><Input inputMode="decimal" value={f.unitCost} onInput={set("unitCost")} /></Field>
         <Field label={t("rcp.i.f.scrap")} hint={t("rcp.i.f.scrapHint")} error={err === "scrapPct" ? t("rcp.i.err.scrap") : undefined}><Input inputMode="decimal" value={f.scrapPct} onInput={set("scrapPct")} /></Field>
         <Field label={t("rcp.i.f.scrapFixed")} hint={t("rcp.i.f.scrapFixedHint")} error={err === "scrapFixedQty" ? t("rcp.i.err.scrapFixed") : undefined}><Input inputMode="decimal" value={f.scrapFixedQty} onInput={set("scrapFixedQty")} /></Field>
         <Field label={t("rcp.i.f.perMeter")} hint={t("rcp.i.f.perMeterHint")} error={err === "qtyPerMeter" ? t("rcp.i.err.perMeter") : undefined}><Input inputMode="decimal" value={f.qtyPerMeter} onInput={set("qtyPerMeter")} /></Field>

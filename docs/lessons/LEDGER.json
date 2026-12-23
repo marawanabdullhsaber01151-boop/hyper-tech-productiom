@@ -322,6 +322,22 @@
         "\"/inventory/:id/entry-units\"",
         "units: entryUnitsFor({"
       ]
+    },
+    {
+      "id": "L24",
+      "title": "سعر الإدخال بأي وحدة بيتحوّل لسعر وحدة المخزون بدقة ويغذّي تكلفة الوصفة",
+      "rule": "السعر المكتوب بوحدة إدخال (بكرة/كيلو) بيتحوّل في السيرفر بـ4 خانات بحيث القيمة الإجمالية ثابتة، والإدخال اليدوي بسعر بيحدّث متوسط التكلفة لأدوار الإدارة العليا بس، وتكلفة سطر الوصفة بتتحسب من تكلفة المخزن بوحدة السطر (مفيش إعادة كتابة)، وبترجع للسعر المرجعي لو المتوسط صفر.",
+      "test": "src/unitPrices.regression.test.ts",
+      "ref": "ADR 0081; SAP price unit and unit of measure conversion in valuation; Odoo price per UoM on moves; ERPNext valuation rate converted by UOM conversion factor",
+      "severity": "high",
+      "date": "2026-12-23",
+      "guards": [
+        "(FIELD_VISIBILITY.inventory_items?.avgCost ?? []).includes(req.user!.role)",
+        "if (feedsCost) await updateAverageCost(tx, data.inventoryItemId, entry.qty, priceRaw);",
+        "stockPriceOf(ctx, priceUnit, data.unitPrice)",
+        "num(iv.unitPrice) > 0 ? num(iv.unitPrice) : 0",
+        "(BOM_COST_ROLES as readonly string[]).includes(req.user!.role)"
+      ]
     }
   ]
 }

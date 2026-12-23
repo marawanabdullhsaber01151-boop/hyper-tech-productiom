@@ -16,7 +16,7 @@ const DETAIL = {
   ],
   images: [],
 };
-const LOOKUPS = { products: [{ id: 5, code: "FG-1", name: "بطارية 12 فولت" }, { id: 6, code: "FG-2", name: "بطارية 6 فولت" }], inventory: [{ id: 7, code: "RM-1", name: "رصاص", unit: "kg" }, { id: 8, code: "RM-2", name: "حمض", unit: "لتر", units: ["لتر", "جالون"] }] };
+const LOOKUPS = { products: [{ id: 5, code: "FG-1", name: "بطارية 12 فولت" }, { id: 6, code: "FG-2", name: "بطارية 6 فولت" }], inventory: [{ id: 7, code: "RM-1", name: "رصاص", unit: "kg" }, { id: 8, code: "RM-2", name: "حمض", unit: "لتر", units: ["لتر", "جالون"] }, { id: 9, code: "RM-3", name: "شعر نحاس", unit: "متر", units: ["متر", "بكرة"], cost: "10.0000", unitRatios: { "متر": "1.000000", "بكرة": "200.000000" } }] };
 let calls: Array<{ key: string; body: unknown }> = [];
 let deleteStatus = 204;
 
@@ -128,6 +128,19 @@ describe("تبويب وصفات التصنيع", () => {
     fireEvent.click(dialog.getByRole("button", { name: "احفظ" }));
     await waitFor(() => expect(calls.some((c) => c.key === "POST /bom/1/items")).toBe(true));
     expect(calls.find((c) => c.key === "POST /bom/1/items")!.body).toMatchObject({ inventoryItemId: 8, unit: "جالون" });
+  });
+
+  it("سعر المخزن بيظهر بوحدة السطر وباقي الوحدات من غير كتابة (U7)", async () => {
+    login("hr_manager");
+    stub();
+    mount();
+    await openFirst();
+    fireEvent.click(await screen.findByRole("button", { name: "إضافة مكوّن" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText(/صنف المخزون/), { target: { value: "9" } });
+    fireEvent.change(dialog.getByLabelText(/^الوحدة/), { target: { value: "بكرة" } });
+    expect(await dialog.findByText(/بكرة = 2000 جنيه/)).toBeTruthy();
+    expect(dialog.getByText(/متر = 10 جنيه/)).toBeTruthy();
   });
 
   it("مسح وصفة مستخدمة: السيرفر بيرفض والرسالة بتظهر والوصفة بتفضل", async () => {

@@ -43,9 +43,13 @@ describe("خطوة 33ب — تسلسل المسارات", () => {
     expect(l).toBeLessThan(byId);
     expect(l).toBeLessThan(all);
   });
-  it("lookups مفيهوش أسعار ولا كميات مخزون", () => {
-    const body = handler('"/bom/lookups"', 1400);
-    expect(body).not.toMatch(/unitPrice|qty|reservedQty|unitCost/);
+  it("lookups مفيهوش كميات مخزون، والسعر (U7) لأدوار التكلفة بس ومن غير ما يتسرّب الخام", () => {
+    const body = handler('"/bom/lookups"', 2600);
+    expect(body).not.toMatch(/qty|reservedQty|unitCost/);
+    // الخام (avgCost/unitPrice) بيتشال من الصف، والسعر الوحيد الخارج هو `cost` جوه شرط أدوار التكلفة
+    expect(body).toContain("inventory.map(({ avgCost, unitPrice, ...i })");
+    expect(body).toContain("canCost ? { cost: base");
+    expect(body).toContain("BOM_COST_ROLES");
   });
   it("حذف المكوّن بيتأكد إنه تبع الوصفة اللي في المسار", () => {
     const body = handler('router.delete(\n  "/bom/:id/items/:itemId"');

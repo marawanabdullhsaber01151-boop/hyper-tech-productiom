@@ -1,6 +1,6 @@
 /** @format */
 
-import { loadUnitContexts, lineToStock, unitOptionsFor } from "../lib/lineUnits";
+import { entryUnitsFor, loadUnitContexts, lineToStock, unitOptionsFor } from "../lib/lineUnits";
 import { Router } from "express";
 import { eq, and, asc, count, inArray, getTableColumns, sql } from "drizzle-orm";
 import {
@@ -140,7 +140,7 @@ router.get(
   "/bom/lookups",
   requireAuth,
   requireRole(...PERMISSIONS.bom.view),
-  async (_req, res, next) => {
+  async (req, res, next) => {
     try {
       const [products, inventory] = await Promise.all([
         db
@@ -149,13 +149,24 @@ router.get(
           .where(and(inArray(foundationItemsTable.itemType, ["finished_good", "wip"]), eq(foundationItemsTable.active, true)))
           .orderBy(asc(foundationItemsTable.code)),
         db
-          .select({ id: inventoryItemsTable.id, code: inventoryItemsTable.code, name: inventoryItemsTable.name, unit: inventoryItemsTable.unit, category: inventoryItemsTable.category })
+          .select({ id: inventoryItemsTable.id, code: inventoryItemsTable.code, name: inventoryItemsTable.name, unit: inventoryItemsTable.unit, category: inventoryItemsTable.category, avgCost: inventoryItemsTable.avgCost, unitPrice: inventoryItemsTable.unitPrice })
           .from(inventoryItemsTable)
           .orderBy(asc(inventoryItemsTable.name)),
       ]);
       // ADR 0075: الوحدات المتاحة لكل صنف (وحدة المخزون + اللي ليها تحويل) عشان الشاشة تختار منها بدل الكتابة الحرة
       const ctxs = await loadUnitContexts(db, inventory.map((i) => i.id));
-      res.json({ data: { products, inventory: inventory.map((i) => ({ ...i, units: unitOptionsFor(ctxs.get(i.id)) })) } });
+      // U7: سعر وحدة المخزون (متوسط التكلفة، وإلا السعر المرجعي) ومعاملات الوحدات، لأدوار التكلفة بس، عشان سطر الوصفة يعرض سعره بوحدته من غير كتابة
+      const canCost = (BOM_COST_ROLES as readonly string[]).includes(req.user!.role);
+      res.json({
+        data: {
+          products,
+          inventory: inventory.map(({ avgCost, unitPrice, ...i }) => {
+            const eu = entryUnitsFor(ctxs.get(i.id));
+            const base = Number(avgCost) > 0 ? String(avgCost) : Number(unitPrice) > 0 ? String(unitPrice) : null;
+            return { ...i, units: unitOptionsFor(ctxs.get(i.id)), ...(canCost ? { cost: base, unitRatios: Object.fromEntries(eu.map((u) => [u.unit, u.stockPerUnit])) } : {}) };
+          }),
+        },
+      });
     } catch (err) {
       next(err);
     }

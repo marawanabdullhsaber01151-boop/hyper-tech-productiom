@@ -210,12 +210,33 @@ export function selectableUnits(stockUnit: string, links: readonly UnitLink[]): 
  * تقريب نص لأعلى مرة واحدة. null لو مفيش تحويل أو سعر غلط.
  */
 export function convertUnitPrice(pricePerLineUnit: string, res: UnitResolution): string | null {
-  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(pricePerLineUnit.trim());
+  const m = /^(\d+)(?:\.(\d{1,4}))?$/.exec(pricePerLineUnit.trim());
   if (!m || res.kind === "none") return null;
-  const cents = BigInt(m[1]!) * 100n + BigInt((m[2] ?? "").padEnd(2, "0") || "0");
+  // السعر بعشرة آلاف من الجنيه (4 خانات) عشان سعر البكرة المحسوب من إجمالي (مثلًا 333.3333) ما يتقرّبش قبل التحويل
+  const p4 = BigInt(m[1]!) * 10000n + BigInt((m[2] ?? "").padEnd(4, "0") || "0");
   const n = res.kind === "same" ? 1n : res.ratio.n;
   const d = res.kind === "same" ? 1n : res.ratio.d;
-  // cents/100 جنيه لوحدة سطر؛ لوحدة مخزون: (cents × d) / (100 × n) جنيه → بـ4 خانات: cents × d × 100 / n
-  const out = (cents * d * 100n * 2n + n) / (n * 2n);
+  // سعر وحدة مخزون = سعر وحدة السطر ÷ (كم وحدة مخزون في وحدة السطر): p4 × d / n بتقريب نص لأعلى مرة واحدة
+  const out = (p4 * d * 2n + n) / (n * 2n);
   return `${out / 10000n}.${String(out % 10000n).padStart(4, "0")}`;
+}
+
+/** سعر بـ4 خانات ← خانتين (تقريب نص لأعلى)، للعمود المرجعي unit_price. null لو الشكل غلط. */
+export function roundPrice2(price4: string): string | null {
+  const m = /^(\d+)(?:\.(\d{1,4}))?$/.exec(price4.trim());
+  if (!m) return null;
+  const p4 = BigInt(m[1]!) * 10000n + BigInt((m[2] ?? "").padEnd(4, "0") || "0");
+  const c = (p4 + 50n) / 100n;
+  return `${c / 100n}.${String(c % 100n).padStart(2, "0")}`;
+}
+
+/** كم وحدة مخزون×سعر: إجمالي قيمة كمية (3 خانات) بسعر وحدة المخزون (4 خانات) = جنيه بخانتين (تقريب نص لأعلى). */
+export function valueOfStock(stockQty: string, stockPrice4: string): string | null {
+  const q = parseMilli(stockQty);
+  const m = /^(\d+)(?:\.(\d{1,4}))?$/.exec(stockPrice4.trim());
+  if (q === null || !m || q < 0n) return null;
+  const p4 = BigInt(m[1]!) * 10000n + BigInt((m[2] ?? "").padEnd(4, "0") || "0");
+  // q (1e3) × p4 (1e4) = 1e7 → جنيه بخانتين (1e2): نقسم على 1e5
+  const c = (q * p4 + 50_000n) / 100_000n;
+  return `${c / 100n}.${String(c % 100n).padStart(2, "0")}`;
 }

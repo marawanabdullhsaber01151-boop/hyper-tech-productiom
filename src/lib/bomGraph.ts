@@ -32,7 +32,7 @@ export async function loadBomGraph(executor: Exec = db): Promise<LoadedBom> {
   const invIds = [...new Set(itemRows.map((i) => i.inventoryItemId).filter((v): v is number => typeof v === "number"))];
   const invRows = invIds.length
     ? await exec
-        .select({ id: inventoryItemsTable.id, category: inventoryItemsTable.category, foundationItemId: inventoryItemsTable.foundationItemId, avgCost: inventoryItemsTable.avgCost })
+        .select({ id: inventoryItemsTable.id, category: inventoryItemsTable.category, foundationItemId: inventoryItemsTable.foundationItemId, avgCost: inventoryItemsTable.avgCost, unitPrice: inventoryItemsTable.unitPrice })
         .from(inventoryItemsTable)
         .where(inArray(inventoryItemsTable.id, invIds))
     : [];
@@ -55,9 +55,11 @@ export async function loadBomGraph(executor: Exec = db): Promise<LoadedBom> {
     let cost = piastersOf(it.unitCost) ?? 0;
     // سعر المكوّن لو مش مكتوب على السطر: متوسط تكلفة صنف المخزون (قروش بالتقريب)
     // متوسط التكلفة بوحدة المخزون؛ بنحوّله لسعر وحدة السطر (ADR 0075). مفيش تحويل = من غير سعر (NO_COST) بدل سعر غلط
-    if (cost <= 0 && iv?.avgCost != null) {
+    // U7: لو متوسط التكلفة لسه صفر (رصيد افتتاحي بسعر من غير شراء) بنرجع لسعر وحدة الصنف المرجعي بدل «من غير سعر»
+    const stockCost = iv ? (num(iv.avgCost) > 0 ? num(iv.avgCost) : num(iv.unitPrice) > 0 ? num(iv.unitPrice) : 0) : 0;
+    if (cost <= 0 && stockCost > 0) {
       const per = stockPerLine(unitCtx, it.inventoryItemId, it.unit);
-      cost = per === null ? 0 : Math.round(num(iv.avgCost) * 100 * per);
+      cost = per === null ? 0 : Math.round(stockCost * 100 * per);
     }
     const line: BomLine = {
       id: it.id, name: it.materialName, inventoryItemId: it.inventoryItemId, qty: num(it.qty), unit: it.unit,
