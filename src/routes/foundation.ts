@@ -1,4 +1,5 @@
 /** @format */
+import { syncFoundationItemToStock } from "../lib/foundationSync";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -81,6 +82,8 @@ function actor(req: Request) {
     actorRole: req.user?.role ?? "system",
   };
 }
+
+const snap = (r: { code: string; name: string; baseUnit: string; minStock: string }) => ({ code: r.code, name: r.name, baseUnit: r.baseUnit, minStock: r.minStock });
 
 async function recordAudit(
   req: Request,
@@ -216,7 +219,10 @@ router.patch("/foundation/items/:id", requireRole(...FOUNDATION_ROLES), async (r
         .set({ ...data, status: nextStatus, version: before.version + 1, updatedAt: new Date() })
         .where(eq(foundationItemsTable.id, id)).returning();
       await recordAudit(req, "item", id, "updated", row, before, overrideReason, tx);
-      return row;
+      // ADR 0076: التعديل بيتنقل لأصناف المخزن والوصفات (مش أوامر الإنتاج الشغالة)، وأي منع بيلغي التعديل كله
+      const sync = await syncFoundationItemToStock(tx, id, snap(before), snap(row!));
+      if (sync.changed.length) await recordAudit(req, "item", id, "synced_to_stock", sync, null, overrideReason, tx);
+      return { ...row!, sync };
     });
     res.json(updated);
   } catch (err) { forward(err, next); }
@@ -353,7 +359,9 @@ router.post("/foundation/items/:id/approve", requireRole(...APPROVAL_ROLES), asy
         updatedAt: new Date(),
       }).where(eq(foundationItemsTable.id, id)).returning();
       await recordAudit(req, "item", id, "change_approved", row, before, decision.reason ?? null, tx);
-      return row;
+      const sync = await syncFoundationItemToStock(tx, id, snap(before), snap(row!));
+      if (sync.changed.length) await recordAudit(req, "item", id, "synced_to_stock", sync, null, decision.reason ?? null, tx);
+      return { ...row!, sync };
     });
     res.json(updated);
   } catch (err) { forward(err, next); }

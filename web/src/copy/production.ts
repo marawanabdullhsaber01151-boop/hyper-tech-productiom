@@ -403,6 +403,8 @@ export const productionCopy = {
   "prd.ord.m.whNone": "لا رصيد في مخازنك",
   "prd.ord.m.err.noSource": "حدّد مخزن الصرف لـ {names}؛ مفيش مخزن واحد يغطي الكمية.",
   "prd.ord.m.err.sourceShort": "رصيد المخزن المختار لا يغطي الكمية لـ {names}.",
+  "prd.ord.m.fromLine": "(في الوصفة: {qty} {unit})",
+  "prd.ord.m.unitUnresolved": "{qty} {unit}: مفيش تحويل لوحدة المخزون",
   "prd.ord.m.ok": "متوفر",
   "prd.ord.m.short": "ناقص {n} {unit}",
   "prd.ord.m.summary": "{short} من {total} مواد ناقصة، فالاعتماد الكامل غير متاح.",

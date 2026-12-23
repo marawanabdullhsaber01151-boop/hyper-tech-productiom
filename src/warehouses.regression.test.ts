@@ -114,7 +114,9 @@ describe("مسارات حركة المخزون كلها بتعدّي من stock.
   it("تعديل inventory_items.qty المباشر مسموح بس في PATCH الأصناف (التريجر بيحوّله) وتكلفة المتوسط", () => {
     const users = srcFiles.filter((f) => /\.update\(inventoryItemsTable\)/.test(read(f)));
     // wipItems.ts بيغيّر فئة صنف الوسيط (بدون رصيد) بس، مش الكمية
-    expect(users.sort()).toEqual(["src/lib/inventoryCost.ts", "src/lib/wipItems.ts", "src/routes/inventory.ts"]);
+    // foundationSync.ts (ADR 0076) بيزامن الاسم/الكود/الحد الأدنى/الوحدة من البيانات الأساسية؛ مش الكميات
+    expect(users.sort()).toEqual(["src/lib/foundationSync.ts", "src/lib/inventoryCost.ts", "src/lib/wipItems.ts", "src/routes/inventory.ts"]);
+    expect(read("src/lib/foundationSync.ts")).not.toMatch(/set\.(qty|reservedQty|quarantineQty|avgCost)/);
     expect(read("src/lib/wipItems.ts")).not.toMatch(/\.set\(\{[^}]*\bqty\b/);
     expect(read("src/lib/inventoryCost.ts")).toMatch(/set\(\{ avgCost: next \}\)/);
   });

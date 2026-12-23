@@ -15,6 +15,7 @@ import { OPS_TRANSFER_STALE_DAYS } from "./productionSourceCore";
 import { COUNT_STALE_DAYS } from "./stockCountCore";
 import { drainOutbox } from "./outbox";
 import { loadBomGraph } from "./bomGraph";
+import { loadUnitContexts, lineToStock } from "./lineUnits";
 import { findCycle } from "./bomExplosionCore";
 import { configHint, suggestAction, summarizeDead, summarizeFailures, type DeadRow, type FailureRow } from "./deliveryDiagnosis";
 import { getChannelAdapter } from "./channels/registry";
@@ -750,6 +751,31 @@ const DEFS: CheckDef[] = [
         count: r.length,
         examples: r.slice(0, 5).map((x) => x.order_number),
         href: "/v2/staff/production?tab=orders",
+      };
+    },
+  },
+  {
+    id: "recipe_line_unit_unresolved",
+    group: "stock",
+    title: "سطر وصفة وحدته مالهاش تحويل لوحدة المخزون",
+    run: async () => {
+      // ADR 0075: السطر ده خاماته بتتحسب ناقصة (مفيش تحويل) ومينفعش يتصرف. غالبًا التحويل اتوقف أو اتمسح، أو الوحدة كانت نص حر قديم.
+      const lines = await rows<{ recipe_id: number; product_name: string; material_name: string; unit: string; inventory_item_id: number }>(sql`
+        SELECT i.recipe_id, r.product_name, i.material_name, i.unit, i.inventory_item_id
+        FROM bom_recipe_items i
+        JOIN bom_recipes r ON r.id = i.recipe_id AND r.is_active
+        WHERE i.inventory_item_id IS NOT NULL
+        ORDER BY i.recipe_id, i.id LIMIT 2000`);
+      const ctxs = await loadUnitContexts(db, lines.map((l) => l.inventory_item_id));
+      const bad = lines.filter((l) => !lineToStock(ctxs, l.inventory_item_id, l.unit, "1").ok);
+      if (!bad.length) return { status: "ok", message: "كل سطور الوصفات الفعّالة وحداتها ليها تحويل لوحدة المخزون." };
+      return {
+        status: "warn",
+        message: `${bad.length} سطر وصفة وحدته مالهاش تحويل لوحدة المخزون، فخاماته بتتعلّم ناقصة.`,
+        action: "اختار وحدة من وحدات الصنف في الوصفة، أو ضيف/فعّل التحويل من البيانات الأساسية (التحويلات).",
+        count: bad.length,
+        examples: bad.slice(0, 5).map((l) => `${l.product_name} ← ${l.material_name} (${l.unit})`),
+        href: "/v2/staff/engineering",
       };
     },
   },

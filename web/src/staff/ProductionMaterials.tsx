@@ -92,7 +92,14 @@ export function MaterialsDialog({ row, role, onClose, onDone }: { row: OrderRow;
                   {list.map((m) => (
                     <tr key={m.inventoryItemId}>
                       <th scope="row">{m.materialName}</th>
-                      <td>{formatNumber(Number(m.requestedQty))} {m.unit}</td>
+                      <td>
+                        {m.unitUnresolved ? <StatusPill tone="danger">{t("prd.ord.m.unitUnresolved", { qty: formatNumber(Number(m.lineQty ?? 0)), unit: m.lineUnit ?? "" })}</StatusPill> : (
+                          <>
+                            {formatNumber(Number(m.requestedQty))} {m.unit}
+                            {m.lineUnit && m.lineUnit !== m.unit ? <small class="eng-muted"> {t("prd.ord.m.fromLine", { qty: formatNumber(Number(m.lineQty ?? 0)), unit: m.lineUnit })}</small> : null}
+                          </>
+                        )}
+                      </td>
                       <td>{formatNumber(Number(m.availableQty))} {m.unit}</td>
                       <td>{m.sufficient ? <StatusPill tone="success">{t("prd.ord.m.ok")}</StatusPill> : <><StatusPill tone="danger">{t("prd.ord.m.short", { n: formatNumber(shortageOf(m)), unit: m.unit })}</StatusPill>{wipHint(m)}</>}</td>
                       {showWarehouses ? (

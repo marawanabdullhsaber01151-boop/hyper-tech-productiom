@@ -245,6 +245,21 @@
         "LINE_UNIT_UNRESOLVED",
         "eq(foundationUnitConversionsTable.active, true)"
       ]
+    },
+    {
+      "id": "L19",
+      "title": "تعديل الصنف في البيانات الأساسية (اسم/كود/حد أدنى/وحدة) ما كانش بيوصل لصنف المخزن ولا الوصفات: نفس الصنف بأسماء ووحدات مختلفة",
+      "rule": "أي تعديل على الصنف الأساسي بينتقل في نفس المعاملة لأصناف المخزن المربوطة والوصفات وأسماء المكوّنات، وأوامر الإنتاج الشغالة مابتتلمسش، وتغيير الوحدة ممنوع مع رصيد أو شراء مفتوح أو إنتاج شغّال",
+      "test": "src/foundationSync.regression.test.ts",
+      "ref": "ADR 0076; SAP Material Master (base unit change blocked once stock/documents exist)؛ ERPNext (Item UOM can't change after stock transactions)؛ Odoo (UoM change warning with stock moves)",
+      "severity": "high",
+      "date": "2026-12-22",
+      "guards": [
+        "syncFoundationItemToStock(tx, id, snap(before), snap(row!))",
+        "UNIT_CHANGE_BLOCKED",
+        "OPEN_PRODUCTION",
+        "synced_to_stock"
+      ]
     }
   ]
 }

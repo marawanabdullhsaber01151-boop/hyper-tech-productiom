@@ -12,6 +12,10 @@ export interface CheckedMaterial {
   availableQty: string;
   unit: string;
   sufficient: boolean;
+  /** ADR 0075: كمية ووحدة السطر في الوصفة (لو بوحدة غير وحدة المخزون)، وعلامة إن مفيش تحويل. اختياري لتوافق السيرفر القديم. */
+  lineQty?: string;
+  lineUnit?: string;
+  unitUnresolved?: boolean;
   /** W3: مخازن الخامات اللي فيها رصيد (في نطاق المستخدم) والمقترح. اختياري لتوافق السيرفر القديم. */
   warehouses?: SourceOption[];
   suggestedWarehouseId?: number | null;

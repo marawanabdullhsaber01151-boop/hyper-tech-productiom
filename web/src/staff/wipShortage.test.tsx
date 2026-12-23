@@ -110,3 +110,22 @@ describe("«اطلب إنتاج وسيط» في قرار الخامات", () => 
     expect(within(dlg).queryByRole("button", { name: "اطلب إنتاج وسيط" })).toBeNull();
   });
 });
+
+describe("ADR 0075: عرض تحويل وحدة السطر في قرار الخامات", () => {
+  it("بيعرض الكمية بوحدة المخزون ومعاها كمية الوصفة، وبيحذّر لو مفيش تحويل", async () => {
+    login("operations_manager");
+    check = {
+      materials: [
+        mat({ inventoryItemId: 3, materialName: "سلك", requestedQty: "0.006", availableQty: "2.000", unit: "بكرة", sufficient: true, wip: null, lineQty: "3.000", lineUnit: "متر" }),
+        mat({ inventoryItemId: 4, materialName: "غطاء", requestedQty: "9.000", availableQty: "9.000", unit: "قطعة", sufficient: false, wip: null, lineQty: "9.000", lineUnit: "كرتونة", unitUnresolved: true }),
+      ],
+      allSufficient: false,
+    };
+    stub();
+    render(<ToastProvider><Production /></ToastProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "قرار الخامات" }));
+    const dlg = within(await screen.findByRole("dialog"));
+    expect(await dlg.findByText(/في الوصفة: 3 متر/)).toBeTruthy();
+    expect(dlg.getByText(/9 كرتونة: مفيش تحويل لوحدة المخزون/)).toBeTruthy();
+  });
+});

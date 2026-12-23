@@ -148,6 +148,7 @@ function ItemDialog({ row, onClose, onSaved }: { row: ItemRow | null; onClose: (
     <Dialog open onClose={onClose} title={row ? t("fnd.it.editTitle", { code: row.code }) : t("fnd.it.newTitle")}
       footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button loading={act.busy} disabled={disabled} onClick={() => void save()}>{request ? t("fnd.it.sendRequest") : t("common.save")}</Button></>}>
       <div class="eng-form">
+        {row ? <p class="eng-muted">{t("fnd.it.syncHint")}</p> : null}
         <Field label={t("fnd.it.f.code")} required error={err === "code" ? errText.code : undefined}><Input value={f.code} maxLength={80} onInput={set("code")} /></Field>
         <Field label={t("fnd.it.f.name")} required error={err === "name" ? errText.name : undefined}><Input value={f.name} maxLength={160} onInput={set("name")} /></Field>
         <Field label={t("fnd.it.f.type")}><Select value={f.itemType} onChange={set("itemType")} options={ITEM_TYPES.map((x) => ({ value: x, label: t(k(`fnd.it.type.${x}`)) }))} /></Field>

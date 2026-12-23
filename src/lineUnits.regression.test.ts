@@ -29,4 +29,10 @@ describe("lesson:L18 line unit → stock unit", () => {
     expect(read("./lib/lineUnits.ts")).toContain("eq(foundationUnitConversionsTable.active, true)");
     expect(read("./lib/unitConversionCore.ts")).not.toMatch(/parseFloat|Number\(/);
   });
+
+  it("فحص صحة النظام بيكشف سطور وحداتها مالهاش تحويل", () => {
+    const h = read("./lib/systemHealth.ts");
+    expect(h).toContain('id: "recipe_line_unit_unresolved"');
+    expect(h).toContain("lineToStock(ctxs, l.inventory_item_id, l.unit, \"1\").ok");
+  });
 });
