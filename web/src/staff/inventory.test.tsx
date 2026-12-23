@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { within, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../design/components";
 import { Stock } from "./Stock";
@@ -121,6 +121,20 @@ describe("المخزون — إدارة أمين المخزن", () => {
     fireEvent.click(screen.getByRole("button", { name: "سجّل الحركة" }));
     expect(await screen.findByText(/أكبر من الرصيد الحالي/)).toBeTruthy();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("تعديل صنف مربوط: الحد الأدنى والاسم والوحدة مقفولة وماتتبعتش (ADR 0078)", async () => {
+    stub();
+    mount();
+    fireEvent.click(await screen.findByText("ملون أزرق"));
+    fireEvent.click(await screen.findByRole("button", { name: "عدّل" }));
+    const dlg = within(await screen.findByRole("dialog", { name: /تعديل/ }));
+    expect((dlg.getByLabelText(/الحد الأدنى/) as HTMLInputElement).disabled).toBe(true);
+    expect((dlg.getByLabelText(/اسم الصنف/) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(dlg.getByRole("button", { name: "احفظ" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    const body = calls.find((c) => c.method === "PATCH")!.body as Record<string, unknown>;
+    for (const k of ["minQty", "name", "code", "unit"]) expect(body).not.toHaveProperty(k);
   });
 
   it("صنف جديد: لازم يتختار من البيانات الأساسية", async () => {

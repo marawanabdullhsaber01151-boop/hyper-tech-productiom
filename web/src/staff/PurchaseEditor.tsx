@@ -30,6 +30,7 @@ function fromOrder(o: PoFull): Draft {
       inventoryItemId: String(i.inventoryItemId),
       qty: String(Number(i.qty)),
       price: i.unitPrice !== undefined && Number(i.unitPrice) > 0 ? String(Number(i.unitPrice)) : "",
+      ...(i.unit ? { unit: i.unit } : {}),
       ...(i.requisitionSource && i.requisitionId ? { requisition: { source: i.requisitionSource as "ops" | "plan", id: i.requisitionId, number: `${i.requisitionSource === "ops" ? "OC" : "PR"}-${i.requisitionId}` } } : {}),
     })),
   };
@@ -40,6 +41,8 @@ export function PurchaseEditor({ order, initial, onClose, onSaved }: { order?: P
   const editing = !!order;
   const sups = useQuery((signal) => api.get<SupOpt[]>("/purchases/suppliers", { signal }), []);
   const inv = useQuery((signal) => api.get<InvOpt[]>("/inventory", { signal }), []);
+  // وحدات الشراء البديلة (كرتونة…) للأصناف اللي ليها تحويل؛ لو الطلب فشل الأصناف بتشتغل بوحدة المخزون بس
+  const unitOpts = useQuery((signal) => api.get<Record<string, string[]>>("/purchases/unit-options", { signal }), []);
   const act = useAct();
   const toast = useToast();
   const [d, setD] = useState<Draft>(() => (order ? fromOrder(order) : { supplierId: initial?.supplierId ?? "", expectedDate: "", notes: "", lines: initial?.lines ?? [] }));
@@ -96,8 +99,13 @@ export function PurchaseEditor({ order, initial, onClose, onSaved }: { order?: P
               <li key={k} class="po-row">
                 <div class="po-row__main">
                   <Field label={t("po.ed.item")} error={e === "pick" || e === "dup" ? t(errKey[e]) : null}>
-                    <Select value={l.inventoryItemId} placeholder={t("po.ed.item.pick")} options={invOptions} onChange={(ev) => patchLine(k, { inventoryItemId: (ev.target as HTMLSelectElement).value })} />
+                    <Select value={l.inventoryItemId} placeholder={t("po.ed.item.pick")} options={invOptions} onChange={(ev) => patchLine(k, { inventoryItemId: (ev.target as HTMLSelectElement).value, unit: undefined })} />
                   </Field>
+                  {(unitOpts.data?.[l.inventoryItemId] ?? []).length > 1 ? (
+                    <Field label={t("po.ed.unit")} hint={t("po.ed.unitHint")}>
+                      <Select value={l.unit ?? unitOpts.data![l.inventoryItemId]![0]!} options={unitOpts.data![l.inventoryItemId]!.map((u) => ({ value: u, label: u }))} onChange={(ev) => patchLine(k, { unit: (ev.target as HTMLSelectElement).value })} />
+                    </Field>
+                  ) : null}
                   <Field label={t("po.ed.qty")} error={e === "qty" ? t(errKey.qty) : null}>
                     <Input inputMode="decimal" value={l.qty} onInput={(ev) => patchLine(k, { qty: val(ev) })} />
                   </Field>

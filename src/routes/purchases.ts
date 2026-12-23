@@ -1,5 +1,7 @@
 /** @format */
 
+import { loadUnitContexts, lineToStock, unitOptionsFor } from "../lib/lineUnits";
+import { convertUnitPrice } from "../lib/unitConversionCore";
 import { postPurchaseReceiptEntry } from "../lib/ledgerAuto";
 import { updateAverageCost } from "../lib/inventoryCost";
 import { Router } from "express";
@@ -27,6 +29,8 @@ const itemSchema = z.object({
   inventoryItemId: z.number().int().positive(),
   qty: z.string().regex(qtyRe, "الكمية غير صحيحة").refine((v) => Number(v) > 0, "الكمية لازم تكون أكبر من صفر"),
   unitPrice: z.string().regex(priceRe, "السعر غير صحيح").default("0"),
+  /** وحدة الشراء (كرتونة…): لازم تكون وحدة المخزون أو ليها تحويل. فاضي = وحدة المخزون. السعر بيبقى لوحدة الشراء دي. */
+  unit: z.string().trim().min(1).max(20).optional(),
   requisition: z.object({ source: z.enum(["ops", "plan"]), id: z.number().int().positive() }).optional(),
 });
 const bodySchema = z.object({
@@ -64,12 +68,18 @@ async function buildItems(tx: Tx, items: Body["items"]) {
   const ids = [...new Set(items.map((i) => i.inventoryItemId))];
   const inv = await tx.select({ id: inventoryItemsTable.id, name: inventoryItemsTable.name, unit: inventoryItemsTable.unit, category: inventoryItemsTable.category }).from(inventoryItemsTable).where(inArray(inventoryItemsTable.id, ids));
   const by = new Map(inv.map((i) => [i.id, i]));
+  const unitCtx = await loadUnitContexts(tx, ids);
   return items.map((i) => {
     const it = by.get(i.inventoryItemId);
     if (!it) throw err(`الصنف رقم ${i.inventoryItemId} مش موجود في المخزون`, 404);
     const notRaw = purchasableProblem(it.category, it.name);
     if (notRaw) throw err(notRaw, 400);
-    return { inventoryItemId: i.inventoryItemId, description: it.name, unit: it.unit, qty: i.qty, unitPrice: i.unitPrice, requisition: i.requisition };
+    // ADR 0077: وحدة الشراء لازم يكون ليها تحويل لوحدة المخزون (وإلا الاستلام هيدخّل رقم غلط)
+    const unit = i.unit ?? it.unit;
+    if (i.unit && !lineToStock(unitCtx, i.inventoryItemId, i.unit, "1").ok) {
+      throw err(`وحدة «${i.unit}» مالهاش تحويل لوحدة مخزون «${it.name}». الوحدات المتاحة: ${unitOptionsFor(unitCtx.get(i.inventoryItemId)).join("، ")}`, 422);
+    }
+    return { inventoryItemId: i.inventoryItemId, description: it.name, unit, qty: i.qty, unitPrice: i.unitPrice, requisition: i.requisition };
   });
 }
 async function checkSupplier(tx: Tx, supplierId: number) {
@@ -139,6 +149,19 @@ function handle(res: import("express").Response, next: import("express").NextFun
 router.get("/purchases/suppliers", requireAuth, requireRole("chairman", "executive_manager", "purchasing_manager", "buyer"), async (_req, res, next) => {
   try {
     res.json(await db.select({ id: contactsTable.id, name: contactsTable.name }).from(contactsTable).where(or(eq(contactsTable.type, "supplier"), eq(contactsTable.type, "both"))).orderBy(asc(contactsTable.name)));
+  } catch (e) {
+    next(e);
+  }
+});
+
+// GET /api/v1/purchases/unit-options — وحدات الشراء المتاحة لكل صنف (الأصناف اللي ليها وحدة بديلة بس)
+router.get("/purchases/unit-options", requireAuth, requireRole("chairman", "executive_manager", "purchasing_manager", "buyer"), async (_req, res, next) => {
+  try {
+    const ids = (await db.select({ id: inventoryItemsTable.id }).from(inventoryItemsTable)).map((r) => r.id);
+    const ctxs = await loadUnitContexts(db, ids);
+    const out: Record<string, string[]> = {};
+    for (const id of ids) { const u = unitOptionsFor(ctxs.get(id)); if (u.length > 1) out[String(id)] = u; }
+    res.json(out);
   } catch (e) {
     next(e);
   }
@@ -424,11 +447,18 @@ router.post("/purchases/receipts/:id/inspect", requireAuth, requireRole(...INSPE
       const byLine = new Map(lines.map((l) => [l.id, l]));
       const items = await tx.select().from(purchaseOrderItemsTable).where(eq(purchaseOrderItemsTable.poId, po.id)).for("update");
       const priceOf = new Map(items.map((i) => [i.id, i.unitPrice]));
+      const unitCtx = await loadUnitContexts(tx, lines.map((l) => l.inventoryItemId));
       for (const l of plan.lines) {
         const line = byLine.get(l.id)!;
         if (l.accepted > 0) {
-          await updateAverageCost(tx, line.inventoryItemId, String(l.accepted), priceOf.get(line.poItemId) ?? "0");
-          await applyStockMovement(tx, { inventoryItemId: line.inventoryItemId, movementType: "in", warehouseId: receipt.warehouseId, qty: String(l.accepted), referenceType: "purchase", referenceId: po.id, unitPrice: priceOf.get(line.poItemId) ?? "0", notes: [`استلام ${po.poNumber} (${receipt.receiptNumber})`, data.notes?.trim()].filter(Boolean).join(" — ") });
+          // ADR 0077: المقبول بوحدة الشراء ← وحدة المخزون، والسعر لوحدة المخزون (المحاسبة تفضل بكمية وسعر وحدة الشراء: نفس القيمة)
+          const poItem = items.find((i) => i.id === line.poItemId);
+          const buyUnit = poItem?.unit ?? line.unit ?? "";
+          const stock = lineToStock(unitCtx, line.inventoryItemId, buyUnit, String(l.accepted));
+          const stockPrice = convertUnitPrice(priceOf.get(line.poItemId) ?? "0", stock.resolution);
+          if (!stock.ok || stockPrice === null) throw err(`وحدة الشراء «${buyUnit}» مالهاش تحويل لوحدة المخزون دلوقتي (اتوقف أو اتمسح التحويل). فعّل التحويل وكرر الفحص.`, 409);
+          await updateAverageCost(tx, line.inventoryItemId, stock.qty, stockPrice);
+          await applyStockMovement(tx, { inventoryItemId: line.inventoryItemId, movementType: "in", warehouseId: receipt.warehouseId, qty: stock.qty, referenceType: "purchase", referenceId: po.id, unitPrice: stockPrice, notes: [`استلام ${po.poNumber} (${receipt.receiptNumber})`, data.notes?.trim()].filter(Boolean).join(" — ") });
         }
         await tx.update(purchaseReceiptLinesTable).set({ qtyAccepted: String(l.accepted), qtyRejected: String(l.rejected), rejectReason: l.rejectReason }).where(eq(purchaseReceiptLinesTable.id, l.id));
       }

@@ -151,6 +151,8 @@ export interface DraftLine {
   inventoryItemId: string;
   qty: string;
   price: string;
+  /** وحدة الشراء (لو غير وحدة المخزون). فاضي = وحدة المخزون. */
+  unit?: string;
   requisition?: { source: "ops" | "plan"; id: number; number: string };
 }
 export interface Draft {
@@ -199,6 +201,7 @@ export function toPayload(d: Draft) {
       inventoryItemId: Number(l.inventoryItemId),
       qty: normNum(l.qty),
       unitPrice: normNum(l.price) || "0",
+      ...(l.unit ? { unit: l.unit } : {}),
       ...(l.requisition ? { requisition: { source: l.requisition.source, id: l.requisition.id } } : {}),
     })),
   };

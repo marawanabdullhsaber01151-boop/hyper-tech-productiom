@@ -204,3 +204,18 @@ export function selectableUnits(stockUnit: string, links: readonly UnitLink[]): 
   for (const l of links) for (const u of [l.fromUnit, l.toUnit]) if (!seen.has(unitKey(u)) && resolveUnitRatio(u, stockUnit, links).kind !== "none") push(u);
   return out;
 }
+
+/**
+ * سعر وحدة السطر (جنيه بخانتين) ← سعر وحدة المخزون (4 خانات، زي avg_cost). سعر وحدة مخزون = سعر وحدة السطر ÷ (كم وحدة مخزون في وحدة السطر).
+ * تقريب نص لأعلى مرة واحدة. null لو مفيش تحويل أو سعر غلط.
+ */
+export function convertUnitPrice(pricePerLineUnit: string, res: UnitResolution): string | null {
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(pricePerLineUnit.trim());
+  if (!m || res.kind === "none") return null;
+  const cents = BigInt(m[1]!) * 100n + BigInt((m[2] ?? "").padEnd(2, "0") || "0");
+  const n = res.kind === "same" ? 1n : res.ratio.n;
+  const d = res.kind === "same" ? 1n : res.ratio.d;
+  // cents/100 جنيه لوحدة سطر؛ لوحدة مخزون: (cents × d) / (100 × n) جنيه → بـ4 خانات: cents × d × 100 / n
+  const out = (cents * d * 100n * 2n + n) / (n * 2n);
+  return `${out / 10000n}.${String(out % 10000n).padStart(4, "0")}`;
+}

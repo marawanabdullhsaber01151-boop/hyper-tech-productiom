@@ -114,6 +114,8 @@ export const purchasesCopy = {
   "po.ed.item.pick": "اختار الصنف",
   "po.ed.qty": "الكمية",
   "po.ed.price": "سعر الوحدة",
+  "po.ed.unit": "وحدة الشراء",
+  "po.ed.unitHint": "السعر بيبقى لوحدة الشراء دي. السيستم بيحوّل الكمية والسعر لوحدة المخزون وقت الفحص.",
   "po.ed.remove": "شيل البند",
   "po.ed.total": "إجمالي الأمر",
   "po.ed.save": "احفظ المسودة",

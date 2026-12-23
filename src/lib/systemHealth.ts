@@ -755,6 +755,33 @@ const DEFS: CheckDef[] = [
     },
   },
   {
+    id: "inventory_foundation_drift",
+    group: "stock",
+    title: "صنف مخزن مختلف عن «البيانات الأساسية» (اسم/وحدة/حد أدنى)",
+    run: async () => {
+      // ADR 0078: الصنف المربوط بيتحدد من البيانات الأساسية بس؛ أي اختلاف يبقى غالبًا من بيانات قديمة أو تعديل خارج السيستم
+      const bad = await rows<{ code: string; name: string; what: string }>(sql`
+        SELECT f.code, f.name,
+               concat_ws('، ',
+                 CASE WHEN i.name IS DISTINCT FROM f.name THEN 'الاسم' END,
+                 CASE WHEN i.unit IS DISTINCT FROM f.base_unit THEN 'الوحدة' END,
+                 CASE WHEN f.min_stock ~ '^\d+(\.\d{1,3})?$' AND i.min_qty IS DISTINCT FROM f.min_stock::numeric THEN 'الحد الأدنى' END) AS what
+        FROM inventory_items i JOIN foundation_items f ON f.id = i.foundation_item_id
+        WHERE i.name IS DISTINCT FROM f.name OR i.unit IS DISTINCT FROM f.base_unit
+           OR (f.min_stock ~ '^\d+(\.\d{1,3})?$' AND i.min_qty IS DISTINCT FROM f.min_stock::numeric)
+        ORDER BY f.code LIMIT 200`);
+      if (!bad.length) return { status: "ok", message: "كل أصناف المخزن المربوطة مطابقة للبيانات الأساسية." };
+      return {
+        status: "warn",
+        message: `${bad.length} صنف مخزن مختلف عن البيانات الأساسية.`,
+        action: "عدّل الصنف من «البيانات الأساسية» (أي تعديل بيتنقل للمخزن)، ولو في رصيد على الصنف صفّره الأول عشان الوحدة تتطابق.",
+        count: bad.length,
+        examples: bad.slice(0, 5).map((r) => `${r.code} ${r.name} (${r.what})`),
+        href: "/v2/staff/foundation",
+      };
+    },
+  },
+  {
     id: "recipe_line_unit_unresolved",
     group: "stock",
     title: "سطر وصفة وحدته مالهاش تحويل لوحدة المخزون",

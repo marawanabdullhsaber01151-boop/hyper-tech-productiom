@@ -260,6 +260,36 @@
         "OPEN_PRODUCTION",
         "synced_to_stock"
       ]
+    },
+    {
+      "id": "L20",
+      "title": "الشراء كان بوحدة المخزون بس؛ وحدة شراء بديلة (كرتونة) من غير تحويل كانت هتدخّل المخزون كمية وسعر بوحدة غلط",
+      "rule": "وحدة الشراء لازم ليها تحويل لوحدة المخزون، والكمية والسعر بيتحوّلوا لوحدة المخزون وقت الفحص، والمتبقي على أوامر الشراء المفتوحة بيتحسب بوحدة المخزون في التخطيط",
+      "test": "src/purchaseUnits.regression.test.ts",
+      "ref": "ADR 0077; SAP purchasing UoM (order unit vs base unit) + order price unit؛ ERPNext Purchase UOM + conversion factor؛ Odoo purchase UoM",
+      "severity": "high",
+      "date": "2026-12-23",
+      "guards": [
+        "lineToStock(unitCtx, line.inventoryItemId, buyUnit, String(l.accepted))",
+        "convertUnitPrice(priceOf.get(line.poItemId)",
+        "await updateAverageCost(tx, line.inventoryItemId, stock.qty, stockPrice)",
+        "lineToStock(poUnitCtx, r.itemId, r.unit ?? \"\", remaining)"
+      ]
+    },
+    {
+      "id": "L21",
+      "title": "الوحدة والاسم والحد الأدنى للصنف متخزنين مرتين (البيانات الأساسية والمخزن) والمخزن كان بيتعدّل لوحده: اختلافات صامتة",
+      "rule": "الصنف المربوط بياخد الكود والاسم والوحدة والحد الأدنى من البيانات الأساسية بس؛ السيرفر بيتجاهلها عند الإنشاء ويرفض تعديلها من المخزن، وفحص صحة بيكشف أي اختلاف",
+      "test": "src/masterDataOwnership.regression.test.ts",
+      "ref": "ADR 0078; Single Source of Truth + Master Data Management (DAMA-DMBOK ch.10)؛ SAP Material Master (base UoM في الـmaster وحده)؛ ERPNext Item (stock_uom في الـItem بس)",
+      "severity": "high",
+      "date": "2026-12-23",
+      "guards": [
+        "Object.assign(data, { code: src.code, name: src.name, unit: src.baseUnit",
+        "code: \"OWNED_BY_MASTER_DATA\"",
+        "id: \"inventory_foundation_drift\"",
+        "SET unit = f.base_unit"
+      ]
     }
   ]
 }

@@ -31,6 +31,7 @@ function stub(opts: { prices?: boolean; status?: string } = {}) {
     const key = `${method} ${url.split("?")[0]!.replace("/api/v1", "")}`;
     if (key === "GET /purchases/needs") return json({ data: NEEDS });
     if (key === "GET /purchases") return json({ data: opts.prices === false ? ROWS.map(({ total: _t, ...r }) => r) : ROWS });
+    if (key === "GET /purchases/unit-options") return json({ data: { "10": ["كجم", "طن"] } });
     if (key === "GET /purchases/suppliers") return json({ data: [{ id: 5, name: "مورد الخامات" }] });
     if (key === "GET /inventory") return json({ data: [{ id: 10, name: "حبيبات بلاستيك", unit: "كجم" }, { id: 11, name: "ملون أزرق", unit: "كجم" }, { id: 12, name: "عبوات", unit: null }] });
     if (/^GET \/purchases\/\d+$/.test(key)) return json({ data: detail(Number(key.split("/").pop()), opts.status ?? "pending_approval", opts.prices !== false) });
@@ -82,6 +83,22 @@ describe("المشتريات — المشتري", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/purchases"))).toBe(true));
     const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/purchases"))!;
     expect(post.body).toMatchObject({ supplierId: 5, items: [{ inventoryItemId: 10, qty: "500", unitPrice: "0", requisition: { source: "ops", id: 1 } }, { inventoryItemId: 11, qty: "20" }] });
+  });
+
+  it("وحدة الشراء البديلة بتظهر للأصناف اللي ليها تحويل بس وبتتبعت مع البند", async () => {
+    login("buyer");
+    stub();
+    mount();
+    fireEvent.click((await screen.findAllByRole("button", { name: "اعمل أمر شراء" }))[0]!);
+    const units = await screen.findAllByLabelText(/وحدة الشراء/);
+    expect(units).toHaveLength(1);
+    expect(Array.from((units[0] as HTMLSelectElement).options).map((o) => o.value)).toEqual(["كجم", "طن"]);
+    fireEvent.change(units[0]!, { target: { value: "طن" } });
+    fireEvent.click(await screen.findByRole("button", { name: "احفظ المسودة" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/purchases"))).toBe(true));
+    const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/purchases"))!;
+    expect(post.body).toMatchObject({ items: [{ inventoryItemId: 10, unit: "طن" }, { inventoryItemId: 11 }] });
+    expect((post.body as { items: Array<Record<string, unknown>> }).items[1]).not.toHaveProperty("unit");
   });
 
   it("تبويب الأوامر بيعرض الأعداد والإجمالي، والمشتري مايقدرش يعتمد", async () => {

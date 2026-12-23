@@ -3,6 +3,7 @@
 import { findPostgresError } from "../middleware/errorHandler";
 import { Router } from "express";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import type { z } from "zod";
 import { db, inventoryItemsTable, insertInventoryItemSchema } from "../db";
 import { bomRecipeItemsTable, bomRecipesTable, contactsTable, foundationItemsTable, productionWorkflowOrdersTable } from "../db/schema";
 import { ACTIVE_PRODUCTION_STATUSES, STOCK_USAGE_ROLES, shapeUsage } from "../lib/stockUsage";
@@ -166,6 +167,18 @@ router.get(
   },
 );
 
+const OWNED_LABELS = { code: "الكود", name: "الاسم", unit: "الوحدة", minQty: "الحد الأدنى", foundationItemId: "الربط" } as const;
+/** الحقول المملوكة للبيانات الأساسية اللي الطلب بيغيّرها فعلًا (المطابقة للقيمة الحالية مش تغيير). */
+function ownedFieldChanges(cur: typeof inventoryItemsTable.$inferSelect, data: Partial<z.infer<typeof insertInventoryItemSchema>>): string[] {
+  const out: string[] = [];
+  if (data.code !== undefined && (data.code ?? null) !== (cur.code ?? null)) out.push(OWNED_LABELS.code);
+  if (data.name !== undefined && data.name !== cur.name) out.push(OWNED_LABELS.name);
+  if (data.unit !== undefined && (data.unit ?? null) !== (cur.unit ?? null)) out.push(OWNED_LABELS.unit);
+  if (data.minQty !== undefined && Number(data.minQty) !== Number(cur.minQty)) out.push(OWNED_LABELS.minQty);
+  if (data.foundationItemId !== undefined && (data.foundationItemId ?? null) !== cur.foundationItemId) out.push(OWNED_LABELS.foundationItemId);
+  return out;
+}
+
 // POST /api/v1/inventory
 router.post(
   "/inventory",
@@ -175,6 +188,11 @@ router.post(
     try {
       const data = insertInventoryItemSchema.parse(req.body);
       if (data.foundationItemId) {
+        // ADR 0078: الصنف المربوط بياخد الكود والاسم والوحدة والحد الأدنى من «البيانات الأساسية» بس (أي قيمة جاية من العميل بتتجاهل)
+        const [src] = await db.select().from(foundationItemsTable).where(eq(foundationItemsTable.id, data.foundationItemId)).limit(1);
+        if (!src) { res.status(404).json({ error: { message: "الصنف الأساسي مش موجود" } }); return; }
+        if (!src.active) { res.status(409).json({ error: { message: "الصنف الأساسي موقوف" } }); return; }
+        Object.assign(data, { code: src.code, name: src.name, unit: src.baseUnit, minQty: /^\d+(\.\d{1,3})?$/.test(src.minStock) ? src.minStock : "0" });
         const [dup] = await db
           .select({ id: inventoryItemsTable.id })
           .from(inventoryItemsTable)
@@ -245,6 +263,16 @@ router.patch(
       const id = parseIdParam(req.params.id, res);
       if (id === null) return;
       const data = insertInventoryItemSchema.partial().parse(req.body);
+      const [cur] = await db.select().from(inventoryItemsTable).where(eq(inventoryItemsTable.id, id)).limit(1);
+      if (cur && cur.foundationItemId !== null) {
+        // ADR 0078: الكود والاسم والوحدة والحد الأدنى والربط ملك «البيانات الأساسية»؛ تعديلها من المخزن مرفوض (القيمة المطابقة بتتعدّى)
+        const owned = ownedFieldChanges(cur, data);
+        if (owned.length) {
+          res.status(409).json({ error: { code: "OWNED_BY_MASTER_DATA", message: `الحقول دي بتتعدّل من «البيانات الأساسية» مش من المخزن: ${owned.join("، ")}`, details: { fields: owned } } });
+          return;
+        }
+        for (const k of ["code", "name", "unit", "minQty", "foundationItemId"] as const) delete data[k];
+      }
       const [updated] = await db
         .update(inventoryItemsTable)
         .set({ ...data, updatedAt: new Date() })

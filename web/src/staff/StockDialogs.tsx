@@ -193,8 +193,9 @@ export function ItemEditor({ item, suppliers, onClose, onSaved }: { item?: Stock
     const ok = await act.run(
       async () => {
         if (editing) {
-          const body: Record<string, unknown> = { minQty: normNum(min), unitPrice: normNum(price), category: cat, supplierId: supplier ? Number(supplier) : null, leadDays: lead.trim() ? Number(normNum(lead)) : null };
-          if (!linked) Object.assign(body, { name: name.trim(), code: code.trim() || null, unit: unit.trim() || null });
+          const body: Record<string, unknown> = { unitPrice: normNum(price), category: cat, supplierId: supplier ? Number(supplier) : null, leadDays: lead.trim() ? Number(normNum(lead)) : null };
+          // الاسم والكود والوحدة والحد الأدنى للصنف المربوط بتتعدّل من «البيانات الأساسية» بس (ADR 0078)
+          if (!linked) Object.assign(body, { minQty: normNum(min), name: name.trim(), code: code.trim() || null, unit: unit.trim() || null });
           await api.patch(`/inventory/${item!.id}`, body);
         } else {
           const created = await api.post<{ id: number }>("/inventory", {
@@ -242,6 +243,7 @@ export function ItemEditor({ item, suppliers, onClose, onSaved }: { item?: Stock
             </Field>
           </>
         ) : null}
+        {linked || !editing ? <p class="inv-muted">{t("inv.ed.ownedHint")}</p> : null}
         <div class="inv-grid">
           <Field label={t("inv.ed.name")} required disabled={editing ? linked : true} error={tried && errs.name ? t("inv.ed.err.name") : null}>
             <Input value={name} onInput={(e) => setName(val(e))} />
@@ -255,7 +257,7 @@ export function ItemEditor({ item, suppliers, onClose, onSaved }: { item?: Stock
           <Field label={t("inv.ed.cat")}>
             <Select value={cat} options={CATS.map((c) => ({ value: c, label: t(`staff.stock.cat.${c}` as CopyKey) }))} onChange={(e) => setCat((e.target as HTMLSelectElement).value)} />
           </Field>
-          <Field label={t("inv.ed.min")} error={tried && errs.min ? t("inv.ed.err.num") : null}>
+          <Field label={t("inv.ed.min")} disabled={linked || !editing} error={tried && errs.min ? t("inv.ed.err.num") : null}>
             <Input inputMode="decimal" value={min} onInput={(e) => setMin(val(e))} />
           </Field>
           <Field label={t("inv.ed.price")} error={tried && errs.price ? t("inv.ed.err.num") : null}>

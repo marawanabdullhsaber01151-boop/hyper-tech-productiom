@@ -55,7 +55,7 @@ async function loadOpenSupply(itemIds: number[]) {
   const out = new Map<number, { purchaseOrders: string; requisitions: string; total: string }>();
   if (!itemIds.length) return out;
   const [poRows, planRows, opsRows] = await Promise.all([
-    db.select({ itemId: purchaseOrderItemsTable.inventoryItemId, qty: purchaseOrderItemsTable.qty, received: purchaseOrderItemsTable.receivedQty })
+    db.select({ itemId: purchaseOrderItemsTable.inventoryItemId, qty: purchaseOrderItemsTable.qty, received: purchaseOrderItemsTable.receivedQty, unit: purchaseOrderItemsTable.unit })
       .from(purchaseOrderItemsTable)
       .innerJoin(purchaseOrdersTable, eq(purchaseOrdersTable.id, purchaseOrderItemsTable.poId))
       .where(and(inArray(purchaseOrderItemsTable.inventoryItemId, itemIds), notInArray(purchaseOrdersTable.status, ["received", "cancelled"]))),
@@ -67,9 +67,13 @@ async function loadOpenSupply(itemIds: number[]) {
       .where(and(inArray(purchaseRequisitionsTable.inventoryItemId, itemIds), eq(purchaseRequisitionsTable.status, "confirmed_to_procurement"))),
   ]);
   const slot = (id: number) => out.get(id) ?? out.set(id, { purchaseOrders: "0", requisitions: "0", total: "0" }).get(id)!;
+  // ADR 0077: المتبقي على أمر الشراء بوحدة الشراء ← وحدة المخزون (وإلا كرتونة تتحسب كأنها قطعة)
+  const poUnitCtx = await loadUnitContexts(db, poRows.map((r) => r.itemId));
   for (const r of poRows) {
     const s = slot(r.itemId);
-    s.purchaseOrders = addDecimalQuantities(s.purchaseOrders, maxZeroDecimalQuantity(subtractDecimalQuantities(r.qty, r.received)));
+    const remaining = maxZeroDecimalQuantity(subtractDecimalQuantities(r.qty, r.received));
+    const st = lineToStock(poUnitCtx, r.itemId, r.unit ?? "", remaining);
+    s.purchaseOrders = addDecimalQuantities(s.purchaseOrders, st.ok ? st.qty : "0");
   }
   for (const r of [...planRows, ...opsRows]) {
     if (r.itemId == null) continue;
