@@ -93,6 +93,9 @@ export const purchaseReceiptLinesTable = pgTable(
     qtyAccepted: numeric("qty_accepted", { precision: 14, scale: 3 }),
     qtyRejected: numeric("qty_rejected", { precision: 14, scale: 3 }),
     rejectReason: text("reject_reason"),
+    /** ADR 0079: الكمية الفعلية بوحدة المخزون للمقبول (وحدة شراء متغيرة). فاضي = المعامل الاسمي. */
+    stockQtyActual: numeric("stock_qty_actual", { precision: 14, scale: 3 }),
+    actualReason: text("actual_reason"),
   },
   (t) => ({
     receiptIdx: index("purchase_receipt_lines_receipt_idx").on(t.receiptId),

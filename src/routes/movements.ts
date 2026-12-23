@@ -24,6 +24,7 @@ import { REVERSAL_REF, clampLimit, kindOfCategory, oppositeType, parseBefore, re
 import { PERMISSIONS } from "../lib/permissions";
 import { assertReferencedMovement } from "../lib/phase0";
 import { withManualReference } from "../lib/stockManual";
+import { convertEntry, loadUnitContexts } from "../lib/lineUnits";
 
 const router = Router();
 
@@ -32,7 +33,8 @@ const rowsOf = (r: unknown): Row[] => (r as { rows: Row[] }).rows;
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 const send = (res: import("express").Response, next: import("express").NextFunction, e: unknown) => {
   if (e instanceof Error && "status" in e) {
-    res.status((e as Error & { status: number }).status).json({ error: { message: e.message } });
+    const code = (e as Error & { code?: unknown }).code;
+    res.status((e as Error & { status: number }).status).json({ error: { message: e.message, ...(typeof code === "string" ? { code } : {}) } });
     return;
   }
   next(e);
@@ -210,16 +212,26 @@ router.post(
         if (warehouseRequired(n, data.warehouseId)) throw fail(400, "اختار المخزن اللي الحركة فيه (فيه أكتر من مخزن لنوع الصنف ده)");
       }
 
+      // U6: الإدخال/الصرف بوحدة بديلة (كيلو/بكرة…) بيتحوّل لوحدة المخزون هنا، والمُدخل الأصلي بيتسجّل في الملاحظة
+      let entry = { qty: data.qty, unitPrice: data.unitPrice, note: null as string | null };
+      if (data.unit) {
+        const ctxs = await loadUnitContexts(db, [data.inventoryItemId]);
+        if (!ctxs.has(data.inventoryItemId)) throw fail(404, `الصنف رقم ${data.inventoryItemId} غير موجود في المخزون`);
+        const conv = convertEntry(ctxs, data.inventoryItemId, data.unit, data.qty, data.unitPrice);
+        if (!conv.ok) throw Object.assign(fail(422, conv.message), { code: conv.code });
+        entry = { qty: conv.qty, unitPrice: conv.unitPrice, note: conv.note };
+      }
+
       const created = await db.transaction(async (tx) => {
         return applyStockMovement(tx, {
           warehouseId: data.warehouseId ?? null,
           inventoryItemId: data.inventoryItemId,
           movementType: data.movementType as "in" | "out",
-          qty: data.qty,
+          qty: entry.qty,
           referenceType: data.referenceType,
           referenceId: data.referenceId,
-          unitPrice: data.unitPrice,
-          notes: data.notes,
+          unitPrice: entry.unitPrice,
+          notes: entry.note ? `${data.notes ? `${data.notes.trim()} — ` : ""}${entry.note}` : data.notes,
         });
       });
 

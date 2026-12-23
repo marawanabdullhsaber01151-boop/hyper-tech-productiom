@@ -9,7 +9,7 @@ import { t, type CopyKey } from "../copy";
 import { Button, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, Stat, StatusPill, Textarea, type Column } from "../design/components";
 import { formatDateTime, formatNumber } from "../lib/format";
 import { RECEIVING_PAGE_ROLES, SUPPLIER_RETURN_REQUEST_ROLES } from "./staffRoles";
-import { canInspect, checkDecisions, defaultDecisions, receiptStats, receiptTone, rejectedOf, setAll, type DecisionInput, type Receipt } from "./receivingCore";
+import { canInspect, checkDecisions, defaultDecisions, receiptStats, receiptTone, nominalStock, rejectedOf, setAll, type DecisionInput, type Receipt } from "./receivingCore";
 import "./Engineering.css";
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
@@ -83,7 +83,7 @@ function InspectDialog({ receipt, onClose, onDone }: { receipt: Receipt; onClose
     const r = await act.run(() => api.post<Receipt>(`/purchases/receipts/${receipt.id}/inspect`, { decisions: chk.payload, notes: notes.trim() || undefined }), t("rcv.done"));
     if (r) onDone();
   };
-  const errText = { qty: t("rcv.err.qty"), over: t("rcv.err.over"), reason: t("rcv.err.reason") };
+  const errText = { qty: t("rcv.err.qty"), over: t("rcv.err.over"), reason: t("rcv.err.reason"), actual: t("rcv.err.actual") };
   return (
     <Dialog open onClose={onClose} title={t("rcv.dlg.title", { n: receipt.receiptNumber })} description={t("rcv.dlg.desc")}
       footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button loading={act.busy} onClick={() => void save()}>{t("rcv.dlg.save")}</Button></>}>
@@ -103,6 +103,18 @@ function InspectDialog({ receipt, onClose, onDone }: { receipt: Receipt; onClose
               <Field label={t("rcv.dlg.accepted")} error={err && err !== "reason" ? errText[err] : undefined}>
                 <Input inputMode="decimal" value={d?.accepted ?? ""} onInput={(e) => set(l.id, { accepted: val(e) })} />
               </Field>
+              {l.stockUnit ? (
+                <>
+                  <Field label={t("rcv.dlg.actual", { unit: l.stockUnit })} hint={t("rcv.dlg.actualHint", { q: n3(nominalStock(l, d) ?? 0), unit: l.stockUnit })} error={err === "actual" ? errText.actual : undefined}>
+                    <Input inputMode="decimal" value={d?.actual ?? ""} onInput={(e) => set(l.id, { actual: val(e) })} />
+                  </Field>
+                  {(d?.actual ?? "").trim() !== "" ? (
+                    <Field label={t("rcv.dlg.actualReason")} hint={t("rcv.dlg.actualReasonHint")}>
+                      <Input value={d?.actualReason ?? ""} maxLength={300} onInput={(e) => set(l.id, { actualReason: val(e) })} />
+                    </Field>
+                  ) : null}
+                </>
+              ) : null}
               {rej > 0 ? (
                 <Field label={t("rcv.dlg.reason")} hint={`${t("rcv.dlg.rejectedNow", { q: n3(rej), unit: l.unit ?? "" })} - ${t("rcv.dlg.reasonHint")}`} error={err === "reason" ? errText.reason : undefined} required>
                   <Textarea value={d?.reason ?? ""} maxLength={300} onInput={(e) => set(l.id, { reason: val(e) })} />
@@ -129,6 +141,7 @@ function ViewDialog({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
             <li key={l.id}>
               {t("rcv.detail.line", { name: l.description, r: n3(l.qtyReceived), a: n3(l.qtyAccepted ?? 0), x: n3(l.qtyRejected ?? 0), unit: l.unit ?? "" })}
               {l.rejectReason ? <div class="eng-muted">{t("rcv.detail.reason", { reason: l.rejectReason })}</div> : null}
+              {l.stockQtyActual ? <div class="eng-muted">{t("rcv.detail.actual", { q: n3(l.stockQtyActual), unit: l.stockUnit ?? "" })}{l.actualReason ? ` — ${l.actualReason}` : ""}</div> : null}
             </li>
           ))}
         </ul>

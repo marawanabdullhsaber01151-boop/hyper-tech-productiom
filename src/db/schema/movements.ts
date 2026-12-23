@@ -55,6 +55,8 @@ export const insertStockMovementSchema = z.object({
   referenceId: z.number().optional().nullable(),
   unitPrice: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
+  /** وحدة الإدخال (U6): لو مختلفة عن وحدة المخزون، السيرفر بيحوّل الكمية بتحويلات البيانات الأساسية قبل التسجيل. */
+  unit: z.string().trim().min(1).max(40).optional().nullable(),
   /** المخزن. فاضي = الافتراضي لفئة الصنف (وفي الصرف: الافتراضي أولًا). */
   warehouseId: z.number().int().positive().optional().nullable(),
 });

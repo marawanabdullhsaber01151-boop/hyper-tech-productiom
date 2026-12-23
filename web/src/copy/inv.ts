@@ -141,6 +141,12 @@ export const invCopy = {
   "inv.ed.supplier": "المورد",
   "inv.ed.supplier.none": "من غير مورّد",
   "inv.ed.lead": "وقت التوريد (أيام)",
+
+  "inv.unit.entry": "وحدة الإدخال",
+  "inv.unit.preview": "= {q} {unit} (بالتحويل المسجّل في البيانات الأساسية)",
+  "inv.unit.hint": "المخزن والوصفة والإنتاج كلهم بـ{unit}. التحويل بيحصل وقت التسجيل.",
+  "inv.unit.add": "عايز تدخّل بوحدة تانية (كيلو، بكرة…)؟ ضيف لها تحويل في «البيانات الأساسية» وهتظهر هنا.",
+  "inv.unit.err": "مفيش تحويل لوحدة الإدخال دي. اختار وحدة تانية.",
 } as const;
 
 registerCopy(invCopy);

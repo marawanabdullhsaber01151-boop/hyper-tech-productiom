@@ -9,7 +9,8 @@ describe("lesson:L20 purchase unit → stock unit", () => {
     const p = read("./routes/purchases.ts");
     expect(p).toContain("lineToStock(unitCtx, line.inventoryItemId, buyUnit, String(l.accepted))");
     expect(p).toContain("convertUnitPrice(priceOf.get(line.poItemId)");
-    expect(p).toContain("await updateAverageCost(tx, line.inventoryItemId, stock.qty, stockPrice)");
+    expect(p).toContain("let finalQty = stock.qty;");
+    expect(p).toContain("let finalPrice = stockPrice;");
   });
 
   it("وحدة شراء من غير تحويل بتترفض وقت الحفظ", () => {

@@ -272,8 +272,9 @@
       "guards": [
         "lineToStock(unitCtx, line.inventoryItemId, buyUnit, String(l.accepted))",
         "convertUnitPrice(priceOf.get(line.poItemId)",
-        "await updateAverageCost(tx, line.inventoryItemId, stock.qty, stockPrice)",
-        "lineToStock(poUnitCtx, r.itemId, r.unit ?? \"\", remaining)"
+        "let finalQty = stock.qty;",
+        "lineToStock(poUnitCtx, r.itemId, r.unit ?? \"\", remaining)",
+        "let finalPrice = stockPrice;"
       ]
     },
     {
@@ -289,6 +290,37 @@
         "code: \"OWNED_BY_MASTER_DATA\"",
         "id: \"inventory_foundation_drift\"",
         "SET unit = f.base_unit"
+      ]
+    },
+    {
+      "id": "L22",
+      "title": "بكرة/شيكارة وزنها أو طولها بيختلف، والمعامل الاسمي (500 متر) كان هيدخّل للمخزن والتكلفة رقم تقريبي",
+      "rule": "عند فحص استلام بوحدة شراء غير وحدة المخزون، الفاحص يقدر يدخل الكمية الفعلية بوحدة المخزون؛ المخزن بيدخل بيها والسعر بيتحسب بحيث إجمالي القيمة ثابت، والفرق الكبير عن الاسمي لازم سبب (إعداد)",
+      "test": "src/receiptActual.regression.test.ts",
+      "ref": "ADR 0079; SAP catch weight management (variable conversion per document)؛ Oracle Dual Unit of Measure (lot-specific conversion)؛ Dynamics 365 catch weight",
+      "severity": "high",
+      "date": "2026-12-23",
+      "guards": [
+        "assessActualStockQty(stock.qty, actualRaw, variableUnitTolerancePct(await loadSettingValues(tx)))",
+        "valuePerActualStockUnit(String(l.accepted)",
+        "await updateAverageCost(tx, line.inventoryItemId, finalQty, finalPrice)",
+        "stock.resolution.kind !== \"ratio\"",
+        "set({ stockQtyActual: actualSaved, actualReason })"
+      ]
+    },
+    {
+      "id": "L23",
+      "title": "الإدخال والصرف اليدوي بوحدة بديلة (كيلو/بكرة) بيتحوّل لوحدة المخزون في السيرفر",
+      "rule": "أي حركة مخزون بوحدة غير وحدة المخزون لازم تتحوّل بمعاملات البيانات الأساسية في السيرفر (BigInt)، والسعر يتحوّل بحيث القيمة ثابتة، والوحدة اللي مالهاش تحويل ترجع 422 بكود ثابت، والمُدخل الأصلي يتسجّل في ملاحظة الحركة. الشاشة بتعرض معاينة بس.",
+      "test": "src/entryUnits.regression.test.ts",
+      "ref": "ADR 0080; SAP unit of entry vs base unit of measure (goods movement converts at posting); Odoo UoM on stock moves; Dynamics 365 inventory unit conversions",
+      "severity": "high",
+      "date": "2026-12-23",
+      "guards": [
+        "convertEntry(ctxs, data.inventoryItemId, data.unit, data.qty, data.unitPrice)",
+        "Object.assign(fail(422, conv.message), { code: conv.code })",
+        "\"/inventory/:id/entry-units\"",
+        "units: entryUnitsFor({"
       ]
     }
   ]

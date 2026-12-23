@@ -6,7 +6,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { foundationUnitConversionsTable, inventoryItemsTable } from "../db/schema";
 import {
-  applyUnitResolution, resolveUnitRatio, selectableUnits, unitKey,
+  applyUnitResolution, convertUnitPrice, normalizeUnitName, resolveUnitRatio, selectableUnits, unitKey,
   type UnitLink, type UnitResolution,
 } from "./unitConversionCore";
 
@@ -79,3 +79,47 @@ export function unitOptionsFor(ctx: ItemUnitContext | undefined): string[] {
 }
 
 export const sameUnit = (a: string, b: string): boolean => unitKey(a) === unitKey(b);
+
+export interface EntryUnit {
+  unit: string;
+  /** كام وحدة مخزون في وحدة الإدخال الواحدة (نص بـ6 خانات) — للمعاينة بس، الحساب الفعلي بيتم في السيرفر. */
+  stockPerUnit: string;
+}
+
+/** وحدات الإدخال المتاحة لصنف (وحدة المخزون أولًا) مع معامل كل وحدة. فاضية لو الصنف مالوش وحدة بديلة. */
+export function entryUnitsFor(ctx: ItemUnitContext | undefined): EntryUnit[] {
+  if (!ctx || ctx.stockUnit === null) return [];
+  const units = selectableUnits(ctx.stockUnit, ctx.links);
+  if (units.length < 2) return [];
+  const out: EntryUnit[] = [];
+  for (const u of units) {
+    const per = applyUnitResolution("1.000", resolveUnitRatio(u, ctx.stockUnit, ctx.links), 6);
+    if (per !== null) out.push({ unit: u, stockPerUnit: per });
+  }
+  return out;
+}
+
+export type EntryConversion =
+  | { ok: true; qty: string; unitPrice: string | null | undefined; note: string | null }
+  | { ok: false; code: "ENTRY_QTY_INVALID" | "ENTRY_PRICE_INVALID" | "ENTRY_UNIT_UNRESOLVED" | "ENTRY_QTY_TOO_SMALL"; message: string };
+
+/**
+ * U6 (ADR 0080): كمية حركة مخزون مُدخلة بوحدة غير وحدة المخزون ← كمية بوحدة المخزون.
+ * الكمية والسعر بيتحوّلوا بنفس المعاملات (دقة BigInt) والقيمة الإجمالية بتفضل ثابتة، والمُدخل الأصلي بيتسجّل في الملاحظة.
+ * من غير `unit` أو بنفس وحدة المخزون: ولا حاجة بتتغيّر.
+ */
+export function convertEntry(ctxs: UnitContexts, inventoryItemId: number, unit: string | null | undefined, qty: string, unitPrice: string | null | undefined): EntryConversion {
+  const ctx = ctxs.get(inventoryItemId);
+  if (!unit || !ctx || ctx.stockUnit === null || unitKey(unit) === unitKey(ctx.stockUnit)) return { ok: true, qty, unitPrice, note: null };
+  if (!/^\d+(\.\d{1,3})?$/.test(qty.trim())) return { ok: false, code: "ENTRY_QTY_INVALID", message: "الكمية لازم تكون رقم (لحد 3 أرقام عشرية)" };
+  const resolution = resolveUnitRatio(unit, ctx.stockUnit, ctx.links);
+  const stockQty = applyUnitResolution(qty.trim(), resolution, 3);
+  if (stockQty === null) return { ok: false, code: "ENTRY_UNIT_UNRESOLVED", message: `مفيش تحويل من «${unit}» لـ«${ctx.stockUnit}» في البيانات الأساسية للصنف ده` };
+  if (!(Number(stockQty) > 0)) return { ok: false, code: "ENTRY_QTY_TOO_SMALL", message: `الكمية دي بعد التحويل أقل من 0.001 ${ctx.stockUnit}` };
+  let price: string | null | undefined = unitPrice;
+  if (unitPrice !== undefined && unitPrice !== null && unitPrice.trim() !== "") {
+    price = convertUnitPrice(unitPrice.trim(), resolution);
+    if (price === null) return { ok: false, code: "ENTRY_PRICE_INVALID", message: "السعر لازم يكون رقم (لحد خانتين عشريتين)" };
+  }
+  return { ok: true, qty: stockQty, unitPrice: price, note: `المُدخل: ${qty.trim()} ${normalizeUnitName(unit)}` };
+}

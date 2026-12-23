@@ -21,3 +21,4 @@
 .inv-bar-fill { block-size: 100%; border-radius: var(--r-pill); background: var(--c-success-text); transition: inline-size var(--dur-2) var(--ease); }
 .inv-bar-fill.is-low { background: var(--c-warn-text); }
 .inv-bar-fill.is-out { background: var(--c-danger-text); }
+.inv-grid > .inv-preview, .inv-grid > .inv-muted { grid-column: 1 / -1; }

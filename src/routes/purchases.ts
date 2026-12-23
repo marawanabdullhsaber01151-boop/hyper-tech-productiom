@@ -1,5 +1,8 @@
 /** @format */
 
+import { assessActualStockQty, valuePerActualStockUnit } from "../lib/actualStockQtyCore";
+import { variableUnitTolerancePct } from "../domain/settings-registry";
+import { loadSettingValues } from "../lib/settingsStore";
 import { loadUnitContexts, lineToStock, unitOptionsFor } from "../lib/lineUnits";
 import { convertUnitPrice } from "../lib/unitConversionCore";
 import { postPurchaseReceiptEntry } from "../lib/ledgerAuto";
@@ -236,6 +239,7 @@ async function loadReceipts(where: SQL | undefined, limit = 200) {
   const supIds = [...new Set(rows.map((x) => x.supplierId))];
   const sups = supIds.length ? await db.select({ id: contactsTable.id, name: contactsTable.name }).from(contactsTable).where(inArray(contactsTable.id, supIds)) : [];
   const supName = new Map(sups.map((s) => [s.id, s.name]));
+  const unitCtx = await loadUnitContexts(db, lines.map((l) => l.inventoryItemId));
   return rows.map(({ r, poNumber, supplierId }) => ({
     id: r.id,
     receiptNumber: r.receiptNumber,
@@ -249,7 +253,12 @@ async function loadReceipts(where: SQL | undefined, limit = 200) {
     inspectedByName: r.inspectedByName,
     inspectedAt: r.inspectedAt,
     inspectionNotes: r.inspectionNotes,
-    lines: lines.filter((l) => l.receiptId === r.id).map((l) => ({ id: l.id, description: l.description, unit: l.unit, qtyReceived: l.qtyReceived, qtyAccepted: l.qtyAccepted, qtyRejected: l.qtyRejected, rejectReason: l.rejectReason })),
+    lines: lines.filter((l) => l.receiptId === r.id).map((l) => {
+      // ADR 0079: لو وحدة الشراء غير وحدة المخزون، الواجهة بتعرض خانة الكمية الفعلية ومعاها المعامل الاسمي كمرجع
+      const st = lineToStock(unitCtx, l.inventoryItemId, l.unit ?? "", "1", 6);
+      const variable = st.ok && st.resolution.kind === "ratio";
+      return { id: l.id, description: l.description, unit: l.unit, qtyReceived: l.qtyReceived, qtyAccepted: l.qtyAccepted, qtyRejected: l.qtyRejected, rejectReason: l.rejectReason, stockQtyActual: l.stockQtyActual, actualReason: l.actualReason, ...(variable ? { stockUnit: st.unit, nominalPerUnit: st.qty } : {}) };
+    }),
   }));
 }
 async function loadReceipt(id: number) {
@@ -426,7 +435,14 @@ router.post("/purchases/:id/receive", requireAuth, requirePermission("inventory.
 
 // POST /api/v1/purchases/receipts/:id/inspect — قرار الفحص: المقبول يدخل المخزون بحركة وارد، والمرفوض بسبب يرجع متبقي على الأمر
 const inspectSchema = z.object({
-  decisions: z.array(z.object({ lineId: z.number().int().positive(), acceptedQty: z.string(), rejectReason: z.string().max(300).optional().nullable() })).min(1),
+  decisions: z.array(z.object({
+    lineId: z.number().int().positive(),
+    acceptedQty: z.string(),
+    rejectReason: z.string().max(300).optional().nullable(),
+    /** ADR 0079: الكمية الفعلية للمقبول بوحدة المخزون (وحدة شراء متغيرة زي البكرة). فاضي = المعامل الاسمي. */
+    actualStockQty: z.string().trim().optional().nullable(),
+    actualReason: z.string().max(300).optional().nullable(),
+  })).min(1),
   notes: z.string().max(500).optional().nullable(),
 });
 router.post("/purchases/receipts/:id/inspect", requireAuth, requireRole(...INSPECT_ROLES), async (req, res, next) => {
@@ -457,8 +473,29 @@ router.post("/purchases/receipts/:id/inspect", requireAuth, requireRole(...INSPE
           const stock = lineToStock(unitCtx, line.inventoryItemId, buyUnit, String(l.accepted));
           const stockPrice = convertUnitPrice(priceOf.get(line.poItemId) ?? "0", stock.resolution);
           if (!stock.ok || stockPrice === null) throw err(`وحدة الشراء «${buyUnit}» مالهاش تحويل لوحدة المخزون دلوقتي (اتوقف أو اتمسح التحويل). فعّل التحويل وكرر الفحص.`, 409);
-          await updateAverageCost(tx, line.inventoryItemId, stock.qty, stockPrice);
-          await applyStockMovement(tx, { inventoryItemId: line.inventoryItemId, movementType: "in", warehouseId: receipt.warehouseId, qty: stock.qty, referenceType: "purchase", referenceId: po.id, unitPrice: stockPrice, notes: [`استلام ${po.poNumber} (${receipt.receiptNumber})`, data.notes?.trim()].filter(Boolean).join(" — ") });
+          // ADR 0079: كمية فعلية مقاسة بوحدة المخزون بتحل محل المعامل الاسمي، والقيمة الإجمالية بتفضل زي ما هي
+          const dec = data.decisions.find((d) => d.lineId === l.id)!;
+          const actualRaw = dec.actualStockQty?.trim() ?? "";
+          let finalQty = stock.qty;
+          let finalPrice = stockPrice;
+          let actualSaved: string | null = null;
+          let actualReason: string | null = null;
+          if (actualRaw !== "") {
+            if (stock.resolution.kind !== "ratio") throw err("الكمية الفعلية متاحة بس لو وحدة الشراء غير وحدة المخزون", 422);
+            const a = assessActualStockQty(stock.qty, actualRaw, variableUnitTolerancePct(await loadSettingValues(tx)));
+            if (!a.ok) throw err(a.code === "ACTUAL_TOO_LARGE" ? "الكمية الفعلية أكبر من 10 أضعاف المتوقع: راجع الرقم" : "الكمية الفعلية لازم تكون رقم موجب (لحد 3 أرقام عشرية)", 422);
+            const why = (dec.actualReason ?? "").trim();
+            if (a.beyondTolerance && why.length < 3) throw err(`الفرق عن المتوقع (${(Math.abs(a.deviationPctX100) / 100).toFixed(2)}%) أكبر من السماح: اكتب السبب (3 حروف على الأقل)`, 422);
+            const p = valuePerActualStockUnit(String(l.accepted), priceOf.get(line.poItemId) ?? "0", actualRaw);
+            if (p === null) throw err("تعذّر حساب سعر وحدة المخزون من الكمية الفعلية", 422);
+            finalQty = (Math.round(Number(actualRaw) * 1000) / 1000).toFixed(3);
+            finalPrice = p;
+            actualSaved = finalQty;
+            actualReason = why || null;
+          }
+          await tx.update(purchaseReceiptLinesTable).set({ stockQtyActual: actualSaved, actualReason }).where(eq(purchaseReceiptLinesTable.id, l.id));
+          await updateAverageCost(tx, line.inventoryItemId, finalQty, finalPrice);
+          await applyStockMovement(tx, { inventoryItemId: line.inventoryItemId, movementType: "in", warehouseId: receipt.warehouseId, qty: finalQty, referenceType: "purchase", referenceId: po.id, unitPrice: finalPrice, notes: [`استلام ${po.poNumber} (${receipt.receiptNumber})`, data.notes?.trim()].filter(Boolean).join(" — ") });
         }
         await tx.update(purchaseReceiptLinesTable).set({ qtyAccepted: String(l.accepted), qtyRejected: String(l.rejected), rejectReason: l.rejectReason }).where(eq(purchaseReceiptLinesTable.id, l.id));
       }

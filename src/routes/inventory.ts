@@ -5,7 +5,8 @@ import { Router } from "express";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db, inventoryItemsTable, insertInventoryItemSchema } from "../db";
-import { bomRecipeItemsTable, bomRecipesTable, contactsTable, foundationItemsTable, productionWorkflowOrdersTable } from "../db/schema";
+import { bomRecipeItemsTable, bomRecipesTable, contactsTable, foundationItemsTable, foundationUnitConversionsTable, productionWorkflowOrdersTable } from "../db/schema";
+import { entryUnitsFor, loadUnitContexts } from "../lib/lineUnits";
 import { ACTIVE_PRODUCTION_STATUSES, STOCK_USAGE_ROLES, shapeUsage } from "../lib/stockUsage";
 import { foundationTypeToCategory } from "../lib/stockManual";
 import {
@@ -134,6 +135,23 @@ router.get(
   },
 );
 
+// GET /api/v1/inventory/:id/entry-units — وحدات الإدخال/الصرف المتاحة للصنف (فاضية لو مفيش وحدة بديلة)
+router.get(
+  "/inventory/:id/entry-units",
+  requireAuth,
+  requirePermission("movements.create"),
+  async (req, res, next) => {
+    try {
+      const id = parseIdParam(req.params.id, res);
+      if (id === null) return;
+      const ctxs = await loadUnitContexts(db, [id]);
+      res.json(entryUnitsFor(ctxs.get(id)));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 // GET /api/v1/inventory/link-options
 // الأصناف النشطة في البيانات الأساسية اللي لسه ماتسجّلتش في المخزون (الصنف الجديد لازم يتربط بواحد منهم).
 // كانت بتتقرا من /foundation/items اللي أمين المخزن مالوش صلاحية عليها، فكان مبيقدرش يضيف صنف.
@@ -160,7 +178,23 @@ router.get(
           ),
         )
         .orderBy(asc(foundationItemsTable.code));
-      res.json(rows.map((r) => ({ ...r, category: foundationTypeToCategory(r.itemType) })));
+      // U6: وحدات الإدخال المتاحة لكل صنف (وحدة البيانات الأساسية + وحدات التحويل) عشان الرصيد الافتتاحي يتسجّل بأي وحدة
+      const convs = rows.length
+        ? await db
+            .select({ itemId: foundationUnitConversionsTable.itemId, fromUnit: foundationUnitConversionsTable.fromUnit, toUnit: foundationUnitConversionsTable.toUnit, factor: foundationUnitConversionsTable.factor })
+            .from(foundationUnitConversionsTable)
+            .where(and(inArray(foundationUnitConversionsTable.itemId, rows.map((r) => r.id)), eq(foundationUnitConversionsTable.active, true)))
+        : [];
+      res.json(
+        rows.map((r) => ({
+          ...r,
+          category: foundationTypeToCategory(r.itemType),
+          units: entryUnitsFor({
+            stockUnit: r.baseUnit && r.baseUnit.trim() !== "" ? r.baseUnit : null,
+            links: convs.filter((c) => c.itemId === r.id).map((c) => ({ fromUnit: c.fromUnit, toUnit: c.toUnit, factor: String(c.factor) })),
+          }),
+        })),
+      );
     } catch (err) {
       next(err);
     }

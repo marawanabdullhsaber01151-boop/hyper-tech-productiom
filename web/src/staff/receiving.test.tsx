@@ -61,6 +61,30 @@ describe("صفحة فحص الخامات الواردة", () => {
     expect(calls.find((c) => c.key === "POST /purchases/receipts/1/inspect")!.body).toEqual({ decisions: [{ lineId: 11, acceptedQty: "7", rejectReason: "عبوات تالفة" }] });
   });
 
+  it("وحدة شراء متغيرة: خانة الكمية الفعلية بتظهر وبتتبعت مع سببها، والفاضية مش بتتبعت", async () => {
+    login("raw_material_quality_controller");
+    stub();
+    const VAR = { ...PENDING, id: 3, receiptNumber: "GRN-000003", lines: [{ ...LINE, id: 21, description: "سلك", unit: "بكرة", qtyReceived: "2.000", stockUnit: "متر", nominalPerUnit: "500.000000" }, { ...LINE, id: 22, description: "غطاء" }] };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const key = `${init?.method ?? "GET"} ${String(input).split("?")[0]!.replace("/api/v1", "")}`;
+      calls.push({ key, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return json(key === "GET /purchases/receipts" ? [VAR] : {});
+    }));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "افحص" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const actual = await dialog.findAllByLabelText(/الكمية الفعلية \(متر\)/);
+    expect(actual).toHaveLength(1);
+    expect(dialog.getByText(/متر بالمعامل الاسمي/)).toBeTruthy();
+    fireEvent.input(actual[0]!, { target: { value: "975" } });
+    fireEvent.input(await dialog.findByLabelText(/سبب الفرق/), { target: { value: "لفة ناقصة" } });
+    fireEvent.click(dialog.getByRole("button", { name: "سجّل قرار الفحص" }));
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /purchases/receipts/3/inspect")).toBe(true));
+    const body = calls.find((c) => c.key === "POST /purchases/receipts/3/inspect")!.body as { decisions: Array<Record<string, unknown>> };
+    expect(body.decisions[0]).toEqual({ lineId: 21, acceptedQty: "2", actualStockQty: "975", actualReason: "لفة ناقصة" });
+    expect(body.decisions[1]).toEqual({ lineId: 22, acceptedQty: "10" });
+  });
+
   it("الكل يعرض المفحوص بتفاصيله", async () => {
     login("chairman");
     stub();
