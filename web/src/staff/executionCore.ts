@@ -41,13 +41,15 @@ export function batchBalance(b: BatchLike): BatchBalance {
   return { produced, accounted, gap, progressPct: planned > 0 ? Math.min(100, Math.round(((Number(b.acceptedQty) || 0) / planned) * 100)) : 0, overPlanned: produced > planned + EPS };
 }
 
-export type CloseBlock = "done" | "nothing" | "gap" | "over" | null;
+export type CloseBlock = "done" | "nothing" | "rework" | "gap" | "over" | null;
 
 /** ليه مينفعش نقفل الدفعة (نفس ترتيب فحوص السيرفر)، أو null لو ينفع. */
 export function closeBlockReason(b: BatchLike): CloseBlock {
   if (b.status === "completed") return "done";
   const bal = batchBalance(b);
   if (bal.produced <= 0) return "nothing";
+  // S3: إعادة التشغيل لازم تتحسم (مقبول/هالك) قبل القفل
+  if ((Number(b.reworkQty) || 0) > EPS) return "rework";
   if (bal.gap !== 0) return "gap";
   if (bal.overPlanned) return "over";
   return null;
@@ -97,4 +99,39 @@ export function traceLotPayload(i: TraceLotInput) {
   const item = i.itemCode.trim();
   const qty = i.quantity.trim();
   return { batchId: i.batchId, workflowOrderId: i.workflowOrderId, traceType: i.traceType, lotNumber: i.lotNumber.trim(), ...(item ? { itemCode: item } : {}), ...(qty ? { quantity: qty } : {}) };
+}
+
+/* ---------------- حسم إعادة التشغيل (T2-S3، ADR 0082) ---------------- */
+export interface ReworkResolveInput { acceptedQty: string; scrapQty: string; reason: string }
+export type ReworkResolveIssue = "empty" | "qty" | "exceeds" | "reason" | null;
+
+const milli = (v: string): bigint | null => {
+  const s = v.trim() === "" ? "0" : v.trim();
+  const m = /^(\d+)(?:\.(\d{1,3}))?$/.exec(s);
+  return m ? BigInt(m[1]!) * 1000n + BigInt((m[2] ?? "").padEnd(3, "0") || "0") : null;
+};
+const shown = (n: bigint): string => {
+  const frac = String(n % 1000n).padStart(3, "0").replace(/0+$/, "");
+  return frac ? `${n / 1000n}.${frac}` : String(n / 1000n);
+};
+
+/** المتبقي من إعادة التشغيل بعد الحسم المكتوب (نص)، أو null لو الإدخال غلط. */
+export function reworkLeft(b: BatchLike, f: ReworkResolveInput): string | null {
+  const rw = milli(String(b.reworkQty)), a = milli(f.acceptedQty), s = milli(f.scrapQty);
+  return rw === null || a === null || s === null ? null : shown(rw - a - s < 0n ? 0n : rw - a - s);
+}
+
+/** نفس ترتيب فحوص السيرفر (`resolveRework`). */
+export function reworkResolveError(b: BatchLike, f: ReworkResolveInput): ReworkResolveIssue {
+  const rw = milli(String(b.reworkQty)), a = milli(f.acceptedQty), s = milli(f.scrapQty);
+  if (rw === null || a === null || s === null) return "qty";
+  if (a + s === 0n) return "empty";
+  if (a + s > rw) return "exceeds";
+  if (s > 0n && f.reason.trim().length < 3) return "reason";
+  return null;
+}
+
+export function reworkResolvePayload(f: ReworkResolveInput): { acceptedQty: string; scrapQty: string; reason?: string } {
+  const reason = f.reason.trim();
+  return { acceptedQty: shown(milli(f.acceptedQty) ?? 0n), scrapQty: shown(milli(f.scrapQty) ?? 0n), ...(reason ? { reason } : {}) };
 }

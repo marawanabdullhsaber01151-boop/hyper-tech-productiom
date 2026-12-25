@@ -807,6 +807,27 @@ const DEFS: CheckDef[] = [
     },
   },
   {
+    id: "batch_rework_stale",
+    group: "stock",
+    title: "دفعة إنتاج فيها إعادة تشغيل معلّقة بقالها أكتر من يومين",
+    run: async () => {
+      // ADR 0082: إعادة التشغيل لازم تتحسم (مقبول/هالك) قبل قفل الدفعة؛ المعلّقة بتمنع القفل ومعاها الأمر مايكتملش
+      const r = await rows<{ batch_number: string; rework_qty: string }>(sql`
+        SELECT batch_number, rework_qty::text FROM production_batches
+        WHERE status <> 'completed' AND rework_qty > 0 AND created_at < now() - interval '2 days'
+        ORDER BY created_at LIMIT 200`);
+      if (!r.length) return { status: "ok", message: "مفيش دفعات فيها إعادة تشغيل معلّقة من أكتر من يومين." };
+      return {
+        status: "warn",
+        message: `${r.length} دفعة فيها إعادة تشغيل لسه ماتحسمتش.`,
+        action: "افتح الدفعة في «التنفيذ» واضغط «حسم إعادة التشغيل» وحدد المقبول والهالك.",
+        count: r.length,
+        examples: r.slice(0, 5).map((x) => `${x.batch_number} (${Number(x.rework_qty)})`),
+        href: "/v2/staff/production?tab=execution",
+      };
+    },
+  },
+  {
     id: "orders_length_missing",
     group: "stock",
     title: "أمر إنتاج شغّال لوصفة فيها مكوّن بالمتر ومن غير طول",

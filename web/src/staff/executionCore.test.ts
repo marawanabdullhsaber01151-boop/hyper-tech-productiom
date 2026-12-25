@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DOWNTIME_REASONS, EXEC_QTY_RE, batchBalance, canConfirmBatch, canExecuteBatch, closeBlockReason, confirmError, confirmPayload, downtimeError, downtimePayload, traceLotError, traceLotPayload } from "./executionCore";
+import { DOWNTIME_REASONS, EXEC_QTY_RE, batchBalance, canConfirmBatch, canExecuteBatch, closeBlockReason, confirmError, confirmPayload, downtimeError, downtimePayload, traceLotError, traceLotPayload, reworkLeft, reworkResolveError, reworkResolvePayload } from "./executionCore";
 
 const B = (o: Partial<{ plannedQty: string; producedQty: string; acceptedQty: string; reworkQty: string; scrapQty: string; status: string }> = {}) => ({ plannedQty: "100", producedQty: "0", acceptedQty: "0", reworkQty: "0", scrapQty: "0", status: "open", ...o });
 
@@ -34,6 +34,7 @@ describe("سبب منع القفل (بنفس ترتيب السيرفر)", () => 
     expect(closeBlockReason(B({ status: "completed" }))).toBe("done");
     expect(closeBlockReason(B())).toBe("nothing");
     expect(closeBlockReason(B({ producedQty: "10", acceptedQty: "5" }))).toBe("gap");
+    expect(closeBlockReason(B({ producedQty: "10", acceptedQty: "5", reworkQty: "3", scrapQty: "2" }))).toBe("rework");
     expect(closeBlockReason(B({ producedQty: "120", acceptedQty: "120" }))).toBe("over");
     expect(closeBlockReason(B({ producedQty: "10", acceptedQty: "8", scrapQty: "2" }))).toBeNull();
   });
@@ -89,5 +90,21 @@ describe("تسجيل تشغيلة", () => {
   });
   it("الجسم بيشيل الفاضي", () => {
     expect(traceLotPayload({ batchId: 2, workflowOrderId: 3, traceType: "output_lot", lotNumber: " L1 ", itemCode: "", quantity: "" })).toEqual({ batchId: 2, workflowOrderId: 3, traceType: "output_lot", lotNumber: "L1" });
+  });
+});
+
+describe("حسم إعادة التشغيل (S3)", () => {
+  const b = B({ producedQty: "100", acceptedQty: "90", reworkQty: "6", scrapQty: "4" });
+  it("نفس فحوص السيرفر: فاضي، رقم غلط، أكتر من المتاح، سبب الهالك", () => {
+    expect(reworkResolveError(b, { acceptedQty: "", scrapQty: "", reason: "" })).toBe("empty");
+    expect(reworkResolveError(b, { acceptedQty: "x", scrapQty: "", reason: "" })).toBe("qty");
+    expect(reworkResolveError(b, { acceptedQty: "4", scrapQty: "3", reason: "سبب" })).toBe("exceeds");
+    expect(reworkResolveError(b, { acceptedQty: "", scrapQty: "2", reason: "" })).toBe("reason");
+    expect(reworkResolveError(b, { acceptedQty: "4", scrapQty: "2", reason: "كسر" })).toBeNull();
+  });
+  it("المتبقي والـpayload بأرقام دقيقة", () => {
+    expect(reworkLeft(b, { acceptedQty: "2.5", scrapQty: "1", reason: "" })).toBe("2.5");
+    expect(reworkLeft(b, { acceptedQty: "9", scrapQty: "", reason: "" })).toBe("0");
+    expect(reworkResolvePayload({ acceptedQty: "4", scrapQty: "", reason: "  كسر " })).toEqual({ acceptedQty: "4", scrapQty: "0", reason: "كسر" });
   });
 });

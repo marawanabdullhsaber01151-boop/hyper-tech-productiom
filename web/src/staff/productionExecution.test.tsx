@@ -5,8 +5,9 @@ import { Production } from "./Production";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const BATCHES = [
-  { id: 11, workflowOrderId: 3, batchNumber: "B-11", plannedQty: "100", producedQty: "100", acceptedQty: "90", reworkQty: "6", scrapQty: "4", status: "in_progress" },
+  { id: 11, workflowOrderId: 3, batchNumber: "B-11", plannedQty: "100", producedQty: "100", acceptedQty: "96", reworkQty: "0", scrapQty: "4", status: "in_progress" },
   { id: 12, workflowOrderId: 3, batchNumber: "B-12", plannedQty: "50", producedQty: "20", acceptedQty: "5", reworkQty: "0", scrapQty: "0", status: "in_progress" },
+  { id: 14, workflowOrderId: 3, batchNumber: "B-14", plannedQty: "100", producedQty: "100", acceptedQty: "90", reworkQty: "6", scrapQty: "4", status: "in_progress" },
   { id: 13, workflowOrderId: 3, batchNumber: "B-13", plannedQty: "50", producedQty: "50", acceptedQty: "50", reworkQty: "0", scrapQty: "0", status: "completed" },
 ];
 let calls: Array<{ key: string; body: unknown }> = [];
@@ -61,6 +62,45 @@ describe("تبويب التنفيذ والتوقفات", () => {
     const dlg = await screen.findByRole("dialog");
     expect(within(dlg).getByText(/الكميات مش متوازنة/)).toBeTruthy();
     expect((within(dlg).getByRole("button", { name: "تأكيد القفل" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("إعادة التشغيل المعلّقة: القفل ممنوع والسبب مكتوب، والحسم بيبعت POST بالمقبول", async () => {
+    login("supervisor");
+    stub();
+    mount();
+    await pickOrder();
+    const row = screen.getByText("B-14").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "قفل الدفعة" }));
+    const cl = await screen.findByRole("dialog");
+    expect(within(cl).getByText(/فيه كمية إعادة تشغيل لسه ماتحسمتش/)).toBeTruthy();
+    expect((within(cl).getByRole("button", { name: "تأكيد القفل" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(cl).getByRole("button", { name: "إلغاء" }));
+    fireEvent.click(within(screen.getByText("B-14").closest("tr")!).getByRole("button", { name: "حسم إعادة التشغيل" }));
+    const dlg = await screen.findByRole("dialog");
+    const save = within(dlg).getByRole("button", { name: "تأكيد الحسم" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(within(dlg).getByRole("button", { name: "كله مقبول" }));
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /production-execution/batches/14/rework-resolve")).toBe(true));
+    expect(calls.find((c) => c.key === "POST /production-execution/batches/14/rework-resolve")!.body).toEqual({ acceptedQty: "6", scrapQty: "0" });
+  });
+
+  it("الهالك في الحسم محتاج سبب، وأكتر من المتاح مرفوض", async () => {
+    login("supervisor");
+    stub();
+    mount();
+    await pickOrder();
+    fireEvent.click(within(screen.getByText("B-14").closest("tr")!).getByRole("button", { name: "حسم إعادة التشغيل" }));
+    const dlg = await screen.findByRole("dialog");
+    const save = within(dlg).getByRole("button", { name: "تأكيد الحسم" }) as HTMLButtonElement;
+    fireEvent.input(within(dlg).getByLabelText(/اتحوّل لهالك/), { target: { value: "2" } });
+    expect(save.disabled).toBe(true);
+    fireEvent.input(within(dlg).getByLabelText(/سبب الهالك/), { target: { value: "كسر في الوش" } });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.input(within(dlg).getByLabelText(/اتحوّل لهالك/), { target: { value: "7" } });
+    await waitFor(() => expect(save.disabled).toBe(true));
+    expect(within(dlg).getByText(/أكبر من إعادة التشغيل المتاحة/)).toBeTruthy();
   });
 
   it("الدفعة المقفولة: مفيش تأكيد ولا قفل", async () => {

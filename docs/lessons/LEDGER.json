@@ -338,6 +338,21 @@
         "num(iv.unitPrice) > 0 ? num(iv.unitPrice) : 0",
         "(BOM_COST_ROLES as readonly string[]).includes(req.user!.role)"
       ]
+    },
+    {
+      "id": "L25",
+      "title": "كمية إعادة التشغيل لازم تتحسم قبل قفل الدفعة بسجل ثابت",
+      "rule": "الدفعة ما تتقفلش وفيها إعادة تشغيل معلّقة. الحسم بيحوّل كمية من إعادة لمقبول أو هالك (الهالك له سبب) بحساب BigInt، المنتج الكلي ثابت، وكل حسم سجل ثابت + تدقيق، والدفعة تتقفل تحت قفل صف.",
+      "test": "src/reworkResolve.regression.test.ts",
+      "ref": "ADR 0082; ISO 9001:2015 clause 8.7 (control of nonconforming outputs: rework requires re-verification); ISA-95 production performance (good/scrap/rework quantities); SAP PP confirmation: yield, scrap and rework quantities",
+      "severity": "high",
+      "date": "2026-12-25",
+      "guards": [
+        "resolveRework(batch, { acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: data.reason })",
+        "actionKey: \"production.rework.resolve\"",
+        "REWORK_UNRESOLVED",
+        "production_rework_resolutions_scrap_reason_ck"
+      ]
     }
   ]
 }

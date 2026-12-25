@@ -26,6 +26,10 @@ export function validateBatchQuantities(input: {
       status: 400,
     });
   }
+  // T2-S3: كمية إعادة التشغيل لازم تتحسم (مقبول أو هالك) قبل القفل، مفيش كمية معلّقة في دفعة مقفولة
+  if (input.closing && input.reworkQty > 0.0005) {
+    throw Object.assign(new Error(`لازم تحسم كمية إعادة التشغيل (${input.reworkQty}) مقبول أو هالك قبل قفل الدفعة`), { status: 409, code: "REWORK_UNRESOLVED" });
+  }
   if (input.closing && Math.abs(input.producedQty - accountedFor) > 0.0005) {
     throw Object.assign(new Error("لا يمكن إغلاق الدفعة قبل موازنة الكميات"), {
       status: 400,

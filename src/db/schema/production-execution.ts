@@ -1,6 +1,6 @@
 /** @format */
 
-import { index, integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, numeric, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { productionBatchesTable } from "./operations";
 import { productionWorkflowOrdersTable } from "./production-workflow";
@@ -45,6 +45,29 @@ export const productionOrderNotesTable = pgTable(
     orderIdx: index("production_order_notes_order_idx").on(table.workflowOrderId, table.createdAt),
   }),
 );
+
+/** حسم كمية إعادة التشغيل: كمية اتحوّلت من «إعادة» لـ«مقبول»/«هالك» (سجل ثابت، ADR 0082). */
+export const productionReworkResolutionsTable = pgTable(
+  "production_rework_resolutions",
+  {
+    id: serial("id").primaryKey(),
+    batchId: integer("batch_id").notNull().references(() => productionBatchesTable.id),
+    acceptedQty: numeric("accepted_qty", { precision: 14, scale: 3 }).notNull().default("0"),
+    scrapQty: numeric("scrap_qty", { precision: 14, scale: 3 }).notNull().default("0"),
+    reason: text("reason"),
+    resolvedBy: integer("resolved_by").notNull().references(() => systemUsersTable.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    batchIdx: index("production_rework_resolutions_batch_idx").on(table.batchId, table.createdAt),
+  }),
+);
+
+export const resolveReworkSchema = z.object({
+  acceptedQty: z.string().regex(/^\d+(\.\d{1,3})?$/).default("0"),
+  scrapQty: z.string().regex(/^\d+(\.\d{1,3})?$/).default("0"),
+  reason: z.string().trim().max(500).optional().nullable(),
+});
 
 export const NOTE_KINDS = ["observation", "issue", "instruction", "handover"] as const;
 export const createOrderNoteSchema = z.object({

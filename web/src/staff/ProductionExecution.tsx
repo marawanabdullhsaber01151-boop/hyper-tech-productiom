@@ -8,7 +8,7 @@ import { t, type CopyKey } from "../copy";
 import { Button, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, StatusPill, Textarea, type Column } from "../design/components";
 import { Plus } from "../design/icons";
 import { formatNumber } from "../lib/format";
-import { DOWNTIME_REASONS, EXEC_QTY_RE, batchBalance, canConfirmBatch, canExecuteBatch, closeBlockReason, confirmError, confirmPayload, downtimeError, downtimePayload, type BatchLike } from "./executionCore";
+import { DOWNTIME_REASONS, EXEC_QTY_RE, batchBalance, canConfirmBatch, canExecuteBatch, closeBlockReason, confirmError, confirmPayload, downtimeError, downtimePayload, reworkLeft, reworkResolveError, reworkResolvePayload, type BatchLike } from "./executionCore";
 import { ncrOrderOk } from "./productionRules";
 
 export interface ExecBatch extends BatchLike {
@@ -56,7 +56,7 @@ export function ProductionExecution() {
   const [orderId, setOrderId] = useState("");
   const batches = useQuery((signal) => (orderId ? api.get<ExecBatch[]>(`/operations/orders/${orderId}/batches`, { signal }) : Promise.resolve([] as ExecBatch[])), [orderId]);
   const rows = Array.isArray(batches.data) ? batches.data : [];
-  const [dlg, setDlg] = useState<null | { kind: "confirm" | "downtime" | "close"; batch: ExecBatch } | { kind: "new" }>(null);
+  const [dlg, setDlg] = useState<null | { kind: "confirm" | "downtime" | "close" | "rework"; batch: ExecBatch } | { kind: "new" }>(null);
   const order = orders.find((o) => String(o.id) === orderId);
   const done = async () => { setDlg(null); await batches.refetch(); };
 
@@ -74,6 +74,7 @@ export function ProductionExecution() {
       cell: (b) => (
         <div class="prd-toolbar">
           {canExec && canConfirmBatch(b) ? <Button size="sm" onClick={() => setDlg({ kind: "confirm", batch: b })}>{t("prd.ex.confirm")}</Button> : null}
+          {canExec && b.status !== "completed" && Number(b.reworkQty) > 0 ? <Button size="sm" onClick={() => setDlg({ kind: "rework", batch: b })}>{t("prd.ex.rw.btn")}</Button> : null}
           <Button size="sm" variant="secondary" onClick={() => setDlg({ kind: "downtime", batch: b })}>{t("prd.ex.downtime")}</Button>
           {canExec && b.status !== "completed" ? <Button size="sm" variant="secondary" onClick={() => setDlg({ kind: "close", batch: b })}>{t("prd.ex.close")}</Button> : null}
         </div>
@@ -99,6 +100,7 @@ export function ProductionExecution() {
       )}
       {dlg?.kind === "confirm" ? <ConfirmDialog batch={dlg.batch} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "downtime" ? <DowntimeDialog batch={dlg.batch} onClose={() => setDlg(null)} /> : null}
+      {dlg?.kind === "rework" ? <ReworkDialog batch={dlg.batch} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "close" ? <CloseDialog batch={dlg.batch} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "new" && order ? <NewBatchDialog order={order} onClose={() => setDlg(null)} onDone={done} /> : null}
     </>
@@ -176,6 +178,49 @@ function DowntimeDialog({ batch, onClose }: { batch: ExecBatch; onClose: () => v
             </>
           ) : <p class="prd-muted">{history.loading ? "…" : t("prd.ex.dt.none")}</p>}
         </section>
+      </div>
+    </Dialog>
+  );
+}
+
+interface ReworkRow { id: number; acceptedQty: string; scrapQty: string; createdAt: string }
+
+function ReworkDialog({ batch, onClose, onDone }: { batch: ExecBatch; onClose: () => void; onDone: DoneFn }) {
+  const act = useAct();
+  const [f, setF] = useState({ acceptedQty: "", scrapQty: "", reason: "" });
+  const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: val(e) });
+  const err = reworkResolveError(batch, f);
+  const left = reworkLeft(batch, f);
+  const hist = useQuery((signal) => api.get<ReworkRow[]>(`/production-execution/batches/${batch.id}/rework-resolutions`, { signal }), [batch.id]);
+  const rows = Array.isArray(hist.data) ? hist.data : [];
+  const all = String(Number(batch.reworkQty));
+  const save = async () => {
+    const ok = await act.run(async () => {
+      await api.post<unknown>(`/production-execution/batches/${batch.id}/rework-resolve`, reworkResolvePayload(f));
+      return true;
+    }, t("prd.ex.rw.done"));
+    if (ok) await onDone();
+  };
+  const msg = err === "empty" ? "prd.ex.rw.empty" : err === "qty" ? "prd.ex.rw.qty" : err === "exceeds" ? "prd.ex.rw.exceeds" : err === "reason" ? "prd.ex.rw.reasonReq" : null;
+  return (
+    <Dialog open onClose={onClose} title={t("prd.ex.rw.title", { no: batch.batchNumber })} footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button loading={act.busy} disabled={err !== null} onClick={() => void save()}>{t("prd.ex.rw.save")}</Button></>}>
+      <div class="prd-form">
+        <p>{t("prd.ex.rw.summary", { rework: fmt(Number(batch.reworkQty)) })}</p>
+        <div class="prd-toolbar">
+          <Button size="sm" variant="secondary" onClick={() => setF({ acceptedQty: all, scrapQty: "", reason: f.reason })}>{t("prd.ex.rw.allOk")}</Button>
+          <Button size="sm" variant="secondary" onClick={() => setF({ acceptedQty: "", scrapQty: all, reason: f.reason })}>{t("prd.ex.rw.allScrap")}</Button>
+        </div>
+        <Field label={t("prd.ex.rw.accepted")}><Input inputMode="decimal" value={f.acceptedQty} onInput={set("acceptedQty")} /></Field>
+        <Field label={t("prd.ex.rw.scrap")}><Input inputMode="decimal" value={f.scrapQty} onInput={set("scrapQty")} /></Field>
+        <Field label={t("prd.ex.rw.reason")} hint={t("prd.ex.rw.reasonHint")}><Textarea value={f.reason} maxLength={500} onInput={set("reason")} /></Field>
+        {left !== null ? <p>{t("prd.ex.rw.left", { left: fmt(Number(left)) })}</p> : null}
+        {msg && (f.acceptedQty || f.scrapQty) ? <InlineAlert tone="warn">{t(msg as CopyKey)}</InlineAlert> : null}
+        {rows.length ? (
+          <div>
+            <strong>{t("prd.ex.rw.history")}</strong>
+            <ul>{rows.map((r) => <li key={r.id}>{t("prd.ex.rw.row", { when: new Date(r.createdAt).toLocaleString("ar-EG"), accepted: fmt(Number(r.acceptedQty)), scrap: fmt(Number(r.scrapQty)) })}</li>)}</ul>
+          </div>
+        ) : null}
       </div>
     </Dialog>
   );

@@ -13,7 +13,9 @@ import {
   productionDowntimesTable,
   productionNcrsTable,
   productionOperationConfirmationsTable,
+  productionReworkResolutionsTable,
   productionTraceabilityTable,
+  resolveReworkSchema,
   productionWorkflowOrdersTable,
 } from "../db/schema";
 import {
@@ -25,6 +27,7 @@ import { parseIdParam } from "../lib/validate";
 import { validateBatchQuantities } from "../domain/production-execution";
 import { nextPhase0Number } from "../lib/phase0";
 import { writeAuditEvent } from "../lib/governance";
+import { resolveRework } from "../lib/reworkCore";
 import { NCR_CLOSE_ROLES, NCR_DISPOSITIONS, checkNcrClose } from "../lib/productionQualityCore";
 
 const router = Router();
@@ -96,6 +99,57 @@ router.patch(
         return { confirmation: created, batch: updated };
       });
       res.json({ data: confirmation });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// T2-S3 (ADR 0082): حسم كمية إعادة التشغيل — مقبول أو هالك (والباقي يفضل إعادة). السجل ثابت، والقفل ممنوع طول ما فيه إعادة.
+router.post(
+  "/production-execution/batches/:id/rework-resolve",
+  requireAuth,
+  requirePermission("productionWorkflow.execute"),
+  async (req, res, next) => {
+    try {
+      const id = parseIdParam(req.params.id, res);
+      if (id === null) return;
+      const data = resolveReworkSchema.parse(req.body);
+      const result = await db.transaction(async (tx) => {
+        const [batch] = await tx.select().from(productionBatchesTable).where(eq(productionBatchesTable.id, id)).limit(1).for("update");
+        if (!batch) throw Object.assign(new Error("دفعة الإنتاج غير موجودة"), { status: 404 });
+        if (batch.status === "completed") throw Object.assign(new Error("الدفعة مقفولة ولا يمكن حسم إعادة تشغيل عليها"), { status: 409 });
+        const r = resolveRework(batch, { acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: data.reason });
+        if (!r.ok) throw Object.assign(new Error(r.message), { status: r.code === "REWORK_EXCEEDS" ? 409 : 422, code: r.code });
+        const [updated] = await tx
+          .update(productionBatchesTable)
+          .set({ acceptedQty: r.accepted, reworkQty: r.rework, scrapQty: r.scrap, ...(data.reason?.trim() && Number(data.scrapQty) > 0 ? { scrapReason: data.reason.trim() } : {}) })
+          .where(eq(productionBatchesTable.id, id))
+          .returning();
+        const [row] = await tx
+          .insert(productionReworkResolutionsTable)
+          .values({ batchId: id, acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: data.reason?.trim() || null, resolvedBy: req.user!.userId })
+          .returning();
+        await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "production.rework.resolve", resourceType: "production_batch", resourceId: id, beforeData: { acceptedQty: batch.acceptedQty, reworkQty: batch.reworkQty, scrapQty: batch.scrapQty }, afterData: { acceptedQty: updated!.acceptedQty, reworkQty: updated!.reworkQty, scrapQty: updated!.scrapQty, resolvedAccepted: data.acceptedQty, resolvedScrap: data.scrapQty }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
+        return { batch: updated, resolution: row };
+      });
+      res.json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.get(
+  "/production-execution/batches/:id/rework-resolutions",
+  requireAuth,
+  requirePermission("productionWorkflow.view"),
+  async (req, res, next) => {
+    try {
+      const id = parseIdParam(req.params.id, res);
+      if (id === null) return;
+      const rows = await db.select().from(productionReworkResolutionsTable).where(eq(productionReworkResolutionsTable.batchId, id)).orderBy(desc(productionReworkResolutionsTable.createdAt));
+      res.json({ data: rows });
     } catch (err) {
       next(err);
     }
