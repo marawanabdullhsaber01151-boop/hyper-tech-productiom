@@ -57,14 +57,16 @@ export function closeBlockReason(b: BatchLike): CloseBlock {
 
 export const canConfirmBatch = (b: BatchLike) => b.status !== "completed";
 
-export interface ConfirmInput { operationNo: string; shiftCode: string; goodQty: string; scrapQty: string; reworkQty: string; notes: string }
-export type ConfirmError = "operationNo" | "qty" | "empty" | null;
+export interface ConfirmInput { operationNo: string; shiftCode: string; goodQty: string; scrapQty: string; reworkQty: string; notes: string; scrapReasonCode?: string }
+export type ConfirmError = "operationNo" | "qty" | "empty" | "scrapReason" | null;
 
 export function confirmError(i: ConfirmInput): ConfirmError {
   if (!/^[1-9]\d{0,5}$/.test(i.operationNo.trim())) return "operationNo";
   const parts = [i.goodQty, i.scrapQty, i.reworkQty].map((s) => s.trim());
   if (parts.some((s) => s !== "" && !EXEC_QTY_RE.test(s))) return "qty";
   if (parts.every((s) => !s || Number(s) === 0)) return "empty";
+  // T2-S5: أي هالك لازم يتسجّل بسبب
+  if (Number(parts[1] || 0) > 0 && !(i.scrapReasonCode ?? "").trim()) return "scrapReason";
   return null;
 }
 
@@ -73,7 +75,9 @@ export function confirmPayload(i: ConfirmInput) {
   const q = (s: string) => (s.trim() === "" ? "0" : s.trim());
   const notes = i.notes.trim();
   const shift = i.shiftCode.trim();
-  return { operationNo: Number(i.operationNo.trim()), goodQty: q(i.goodQty), scrapQty: q(i.scrapQty), reworkQty: q(i.reworkQty), ...(shift ? { shiftCode: shift } : {}), ...(notes ? { notes } : {}) };
+  const code = (i.scrapReasonCode ?? "").trim();
+  const hasScrap = Number(q(i.scrapQty)) > 0;
+  return { operationNo: Number(i.operationNo.trim()), goodQty: q(i.goodQty), scrapQty: q(i.scrapQty), reworkQty: q(i.reworkQty), ...(hasScrap && code ? { scrapReasonCode: code } : {}), ...(shift ? { shiftCode: shift } : {}), ...(notes ? { notes } : {}) };
 }
 
 export type DowntimeError = "reason" | "minutes" | null;
@@ -102,7 +106,7 @@ export function traceLotPayload(i: TraceLotInput) {
 }
 
 /* ---------------- حسم إعادة التشغيل (T2-S3، ADR 0082) ---------------- */
-export interface ReworkResolveInput { acceptedQty: string; scrapQty: string; reason: string }
+export interface ReworkResolveInput { acceptedQty: string; scrapQty: string; reason: string; reasonCode?: string }
 export type ReworkResolveIssue = "empty" | "qty" | "exceeds" | "reason" | null;
 
 const milli = (v: string): bigint | null => {
@@ -127,11 +131,14 @@ export function reworkResolveError(b: BatchLike, f: ReworkResolveInput): ReworkR
   if (rw === null || a === null || s === null) return "qty";
   if (a + s === 0n) return "empty";
   if (a + s > rw) return "exceeds";
-  if (s > 0n && f.reason.trim().length < 3) return "reason";
+  // T2-S5: الهالك بكود سبب من الكتالوج (الملاحظة النصية اختيارية)
+  if (s > 0n && !(f.reasonCode ?? "").trim()) return "reason";
   return null;
 }
 
-export function reworkResolvePayload(f: ReworkResolveInput): { acceptedQty: string; scrapQty: string; reason?: string } {
+export function reworkResolvePayload(f: ReworkResolveInput): { acceptedQty: string; scrapQty: string; reason?: string; reasonCode?: string } {
   const reason = f.reason.trim();
-  return { acceptedQty: shown(milli(f.acceptedQty) ?? 0n), scrapQty: shown(milli(f.scrapQty) ?? 0n), ...(reason ? { reason } : {}) };
+  const code = (f.reasonCode ?? "").trim();
+  const scrapQty = shown(milli(f.scrapQty) ?? 0n);
+  return { acceptedQty: shown(milli(f.acceptedQty) ?? 0n), scrapQty, ...(reason ? { reason } : {}), ...(code && scrapQty !== "0" ? { reasonCode: code } : {}) };
 }

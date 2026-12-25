@@ -18,6 +18,8 @@ function stub() {
     calls.push({ key, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (key === "GET /production-workflow") return json({ data: [{ id: 3, orderNumber: "PO-3", productName: "بطارية", workflowStatus: "in_production" }], stats: {} });
     if (key === "GET /operations/orders/3/batches") return json(BATCHES);
+    if (key === "GET /production-execution/scrap-reasons") return json({ data: [{ id: 1, code: "flash", label: "زوائد (حقن)", active: true, sortOrder: 10 }, { id: 2, code: "other", label: "أخرى", active: true, sortOrder: 999 }] });
+    if (key.startsWith("GET /production-execution/scrap-pareto")) return json({ rows: [{ reasonCode: "flash", label: "زوائد (حقن)", qty: "6.000", count: 2, pctX100: 6000, cumPctX100: 6000, vital: true }, { reasonCode: "other", label: "أخرى", qty: "4.000", count: 1, pctX100: 4000, cumPctX100: 10000, vital: false }], totalQty: "10.000" });
     if (key === "GET /production-cycle/dashboard") return json({ data: { stages: [{ key: "manufacturing", shortName: "التصنيع", orderCount: 2 }, { key: "x", shortName: "فاضية", orderCount: 0 }] } });
     if (key === "GET /production-execution/batches/12/downtimes") return json({ data: [{ id: 1, reasonCode: "power_outage", minutes: 30, notes: null, createdAt: "2026-10-31T09:00:00Z" }] });
     return json({ data: {} });
@@ -96,7 +98,8 @@ describe("تبويب التنفيذ والتوقفات", () => {
     const save = within(dlg).getByRole("button", { name: "تأكيد الحسم" }) as HTMLButtonElement;
     fireEvent.input(within(dlg).getByLabelText(/اتحوّل لهالك/), { target: { value: "2" } });
     expect(save.disabled).toBe(true);
-    fireEvent.input(within(dlg).getByLabelText(/سبب الهالك/), { target: { value: "كسر في الوش" } });
+    await within(dlg).findByRole("option", { name: "زوائد (حقن)" });
+    fireEvent.change(within(dlg).getByLabelText("سبب الهالك"), { target: { value: "flash" } });
     await waitFor(() => expect(save.disabled).toBe(false));
     fireEvent.input(within(dlg).getByLabelText(/اتحوّل لهالك/), { target: { value: "7" } });
     await waitFor(() => expect(save.disabled).toBe(true));

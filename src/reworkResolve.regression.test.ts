@@ -55,7 +55,7 @@ describe("lesson:L25 wiring", () => {
   it("المسار: قفل صف الدفعة، النواة، سجل ثابت، تدقيق، ورفض الدفعة المقفولة", () => {
     const r = read("./routes/production-execution.ts");
     expect(r).toContain('"/production-execution/batches/:id/rework-resolve"');
-    expect(r).toContain("resolveRework(batch, { acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: data.reason })");
+    expect(r).toContain("resolveRework(batch, { acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: reasonText })");
     expect(r).toContain('actionKey: "production.rework.resolve"');
     expect(r).toContain("الدفعة مقفولة ولا يمكن حسم إعادة تشغيل عليها");
   });

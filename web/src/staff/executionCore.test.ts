@@ -59,7 +59,12 @@ describe("تأكيد عملية", () => {
   it("لازم كمية واحدة على الأقل أكبر من صفر", () => {
     expect(confirmError({ ...ok, goodQty: "" })).toBe("empty");
     expect(confirmError({ ...ok, goodQty: "0" })).toBe("empty");
-    expect(confirmError({ ...ok, goodQty: "", scrapQty: "1" })).toBeNull();
+    expect(confirmError({ ...ok, goodQty: "", scrapQty: "1" })).toBe("scrapReason");
+    expect(confirmError({ ...ok, goodQty: "", scrapQty: "1", scrapReasonCode: "flash" })).toBeNull();
+  });
+  it("S5: كود السبب بيتبعت مع الهالك بس", () => {
+    expect(confirmPayload({ ...ok, goodQty: "5", scrapQty: "2", scrapReasonCode: "flash" })).toMatchObject({ scrapReasonCode: "flash" });
+    expect(confirmPayload({ ...ok, goodQty: "5", scrapReasonCode: "flash" })).not.toHaveProperty("scrapReasonCode");
   });
   it("الجسم: الفاضي يبقى صفر، والاختياري ما يتبعتش لو فاضي", () => {
     expect(confirmPayload(ok)).toEqual({ operationNo: 10, goodQty: "5", scrapQty: "0", reworkQty: "0" });
@@ -98,9 +103,10 @@ describe("حسم إعادة التشغيل (S3)", () => {
   it("نفس فحوص السيرفر: فاضي، رقم غلط، أكتر من المتاح، سبب الهالك", () => {
     expect(reworkResolveError(b, { acceptedQty: "", scrapQty: "", reason: "" })).toBe("empty");
     expect(reworkResolveError(b, { acceptedQty: "x", scrapQty: "", reason: "" })).toBe("qty");
-    expect(reworkResolveError(b, { acceptedQty: "4", scrapQty: "3", reason: "سبب" })).toBe("exceeds");
+    expect(reworkResolveError(b, { acceptedQty: "4", scrapQty: "3", reason: "", reasonCode: "flash" })).toBe("exceeds");
     expect(reworkResolveError(b, { acceptedQty: "", scrapQty: "2", reason: "" })).toBe("reason");
-    expect(reworkResolveError(b, { acceptedQty: "4", scrapQty: "2", reason: "كسر" })).toBeNull();
+    expect(reworkResolveError(b, { acceptedQty: "4", scrapQty: "2", reason: "", reasonCode: "flash" })).toBeNull();
+    expect(reworkResolveError(b, { acceptedQty: "4", scrapQty: "2", reason: "كسر طويل" })).toBe("reason");
   });
   it("المتبقي والـpayload بأرقام دقيقة", () => {
     expect(reworkLeft(b, { acceptedQty: "2.5", scrapQty: "1", reason: "" })).toBe("2.5");

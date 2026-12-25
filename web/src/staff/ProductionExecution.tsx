@@ -10,6 +10,7 @@ import { Plus } from "../design/icons";
 import { formatNumber } from "../lib/format";
 import { DOWNTIME_REASONS, EXEC_QTY_RE, batchBalance, canConfirmBatch, canExecuteBatch, closeBlockReason, confirmError, confirmPayload, downtimeError, downtimePayload, reworkLeft, reworkResolveError, reworkResolvePayload, type BatchLike } from "./executionCore";
 import { ncrOrderOk } from "./productionRules";
+import { ScrapPareto, ScrapReasonSelect, useScrapReasons } from "./ScrapReasons";
 
 export interface ExecBatch extends BatchLike {
   id: number;
@@ -49,6 +50,8 @@ export function useExecutableOrders() {
 }
 
 /** تنفيذ الإنتاج: دفعات الأمر، تأكيد العمليات، التوقفات، وقفل الدفعة بعد موازنة الكميات. */
+const SCRAP_MANAGE_ROLES = ["chairman", "executive_manager", "operations_manager", "production_manager"];
+
 export function ProductionExecution() {
   const role = staffUser()?.role ?? "";
   const canExec = canExecuteBatch(role);
@@ -98,6 +101,7 @@ export function ProductionExecution() {
       ) : (
         <EmptyState title={t("prd.ex.pickFirst")} compact />
       )}
+      <ScrapPareto orderId={orderId || undefined} canManage={SCRAP_MANAGE_ROLES.includes(role)} />
       {dlg?.kind === "confirm" ? <ConfirmDialog batch={dlg.batch} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "downtime" ? <DowntimeDialog batch={dlg.batch} onClose={() => setDlg(null)} /> : null}
       {dlg?.kind === "rework" ? <ReworkDialog batch={dlg.batch} onClose={() => setDlg(null)} onDone={done} /> : null}
@@ -111,7 +115,8 @@ type DoneFn = () => void | Promise<void>;
 
 function ConfirmDialog({ batch, onClose, onDone }: { batch: ExecBatch; onClose: () => void; onDone: DoneFn }) {
   const act = useAct();
-  const [f, setF] = useState({ operationNo: "", shiftCode: "", goodQty: "", scrapQty: "", reworkQty: "", notes: "" });
+  const [f, setF] = useState({ operationNo: "", shiftCode: "", goodQty: "", scrapQty: "", reworkQty: "", notes: "", scrapReasonCode: "" });
+  const reasons = useScrapReasons();
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: val(e) });
   const err = confirmError(f);
   const qtyBad = err === "qty";
@@ -131,9 +136,11 @@ function ConfirmDialog({ batch, onClose, onDone }: { batch: ExecBatch; onClose: 
         <Field label={t("prd.ex.cf.shift")}><Input value={f.shiftCode} maxLength={40} onInput={set("shiftCode")} /></Field>
         <Field label={t("prd.ex.cf.good")} error={qtyBad ? t("prd.ex.cf.qtyBad") : undefined}><Input inputMode="decimal" value={f.goodQty} onInput={set("goodQty")} /></Field>
         <Field label={t("prd.ex.cf.scrap")}><Input inputMode="decimal" value={f.scrapQty} onInput={set("scrapQty")} /></Field>
+        {Number(f.scrapQty) > 0 ? <ScrapReasonSelect value={f.scrapReasonCode} list={reasons.list} onChange={(v) => setF({ ...f, scrapReasonCode: v })} /> : null}
         <Field label={t("prd.ex.cf.rework")}><Input inputMode="decimal" value={f.reworkQty} onInput={set("reworkQty")} /></Field>
         <Field label={t("prd.ex.cf.notes")}><Textarea value={f.notes} maxLength={1000} onInput={set("notes")} /></Field>
         {err === "empty" && f.operationNo ? <InlineAlert tone="warn">{t("prd.ex.cf.empty")}</InlineAlert> : null}
+        {err === "scrapReason" ? <InlineAlert tone="warn">{t("prd.ex.cf.scrapReasonReq")}</InlineAlert> : null}
         <InlineAlert tone="info">{t("prd.ex.cf.hint")}</InlineAlert>
       </div>
     </Dialog>
@@ -187,7 +194,8 @@ interface ReworkRow { id: number; acceptedQty: string; scrapQty: string; created
 
 function ReworkDialog({ batch, onClose, onDone }: { batch: ExecBatch; onClose: () => void; onDone: DoneFn }) {
   const act = useAct();
-  const [f, setF] = useState({ acceptedQty: "", scrapQty: "", reason: "" });
+  const [f, setF] = useState({ acceptedQty: "", scrapQty: "", reason: "", reasonCode: "" });
+  const reasons = useScrapReasons();
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: val(e) });
   const err = reworkResolveError(batch, f);
   const left = reworkLeft(batch, f);
@@ -207,11 +215,12 @@ function ReworkDialog({ batch, onClose, onDone }: { batch: ExecBatch; onClose: (
       <div class="prd-form">
         <p>{t("prd.ex.rw.summary", { rework: fmt(Number(batch.reworkQty)) })}</p>
         <div class="prd-toolbar">
-          <Button size="sm" variant="secondary" onClick={() => setF({ acceptedQty: all, scrapQty: "", reason: f.reason })}>{t("prd.ex.rw.allOk")}</Button>
-          <Button size="sm" variant="secondary" onClick={() => setF({ acceptedQty: "", scrapQty: all, reason: f.reason })}>{t("prd.ex.rw.allScrap")}</Button>
+          <Button size="sm" variant="secondary" onClick={() => setF({ ...f, acceptedQty: all, scrapQty: "" })}>{t("prd.ex.rw.allOk")}</Button>
+          <Button size="sm" variant="secondary" onClick={() => setF({ ...f, acceptedQty: "", scrapQty: all })}>{t("prd.ex.rw.allScrap")}</Button>
         </div>
         <Field label={t("prd.ex.rw.accepted")}><Input inputMode="decimal" value={f.acceptedQty} onInput={set("acceptedQty")} /></Field>
         <Field label={t("prd.ex.rw.scrap")}><Input inputMode="decimal" value={f.scrapQty} onInput={set("scrapQty")} /></Field>
+        {Number(f.scrapQty) > 0 ? <ScrapReasonSelect value={f.reasonCode} list={reasons.list} onChange={(v) => setF({ ...f, reasonCode: v })} /> : null}
         <Field label={t("prd.ex.rw.reason")} hint={t("prd.ex.rw.reasonHint")}><Textarea value={f.reason} maxLength={500} onInput={set("reason")} /></Field>
         {left !== null ? <p>{t("prd.ex.rw.left", { left: fmt(Number(left)) })}</p> : null}
         {msg && (f.acceptedQty || f.scrapQty) ? <InlineAlert tone="warn">{t(msg as CopyKey)}</InlineAlert> : null}

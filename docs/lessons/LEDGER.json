@@ -348,7 +348,7 @@
       "severity": "high",
       "date": "2026-12-25",
       "guards": [
-        "resolveRework(batch, { acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: data.reason })",
+        "resolveRework(batch, { acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: reasonText })",
         "actionKey: \"production.rework.resolve\"",
         "REWORK_UNRESOLVED",
         "production_rework_resolutions_scrap_reason_ck"
@@ -366,6 +366,21 @@
         "/production-workflow/:id/material-variance",
         "canCost ? new Map(",
         "Number(costRow.avgCost) > 0 ? String(costRow.avgCost)"
+      ]
+    },
+    {
+      "id": "L27",
+      "title": "الهالك بدون سبب مايتحسبش: كل كمية هالك لازم كود سبب من كتالوج مفعّل وفي نفس معاملة الدفعة",
+      "rule": "أي مسار بيزوّد الهالك لازم يتحقق من كود السبب (موجود ومفعّل) ويكتب سجل ثابت في production_scrap_entries تحت قفل الدفعة؛ الأسباب بتتوقف ومابتتمسحش؛ الباريتو أعداد صحيحة وآخر تراكمي 100%.",
+      "test": "src/scrapReasons.regression.test.ts",
+      "ref": "ADR 0084; Juran Pareto principle; ISO 9001:2015 9.1.3 & 10.2; ISA-95 Part 2",
+      "severity": "medium",
+      "date": "2026-12-26",
+      "guards": [
+        "requireScrapReason(tx, scrapReasonCode)",
+        "requireScrapReason(tx, data.reasonCode)",
+        "/production-execution/scrap-pareto",
+        "production_scrap_entries_qty_ck"
       ]
     }
   ]

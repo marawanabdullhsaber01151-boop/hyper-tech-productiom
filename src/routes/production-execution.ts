@@ -1,11 +1,15 @@
 /** @format */
 
 import { Router } from "express";
-import { desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import {
   createDowntimeSchema,
+  createScrapReasonSchema,
+  updateScrapReasonSchema,
+  productionScrapEntriesTable,
+  productionScrapReasonsTable,
   createNcrSchema,
   createOperationConfirmationSchema,
   createTraceabilitySchema,
@@ -28,9 +32,21 @@ import { validateBatchQuantities } from "../domain/production-execution";
 import { nextPhase0Number } from "../lib/phase0";
 import { writeAuditEvent } from "../lib/governance";
 import { resolveRework } from "../lib/reworkCore";
+import { buildPareto } from "../lib/scrapParetoCore";
 import { NCR_CLOSE_ROLES, NCR_DISPOSITIONS, checkNcrClose } from "../lib/productionQualityCore";
 
 const router = Router();
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** T2-S5: كود سبب الهالك لازم يكون موجود ومفعّل في الكتالوج. */
+async function requireScrapReason(tx: Tx, code: string | null | undefined) {
+  const c = (code ?? "").trim();
+  if (!c) throw Object.assign(new Error("اختار سبب الهالك"), { status: 422, code: "SCRAP_REASON_REQUIRED" });
+  const [r] = await tx.select().from(productionScrapReasonsTable).where(eq(productionScrapReasonsTable.code, c)).limit(1);
+  if (!r || !r.active) throw Object.assign(new Error("سبب الهالك غير موجود أو موقوف"), { status: 422, code: "SCRAP_REASON_INVALID" });
+  return r;
+}
+const MANAGE_SCRAP_REASON_ROLES = ["chairman", "executive_manager", "operations_manager", "production_manager"] as const;
 const closeNcrSchema = z.object({
   rootCause: z.string().trim().max(1000).default(""),
   correctiveAction: z.string().trim().max(1000).default(""),
@@ -52,7 +68,7 @@ router.patch(
     try {
       const id = parseIdParam(req.params.id, res);
       if (id === null) return;
-      const data = createOperationConfirmationSchema.parse(req.body);
+      const { scrapReasonCode, ...data } = createOperationConfirmationSchema.parse(req.body);
       const confirmation = await db.transaction(async (tx) => {
         // قفل صف الدفعة: تأكيدان متزامنان كانا بيقروا نفس الأرقام ويكتبوا فوق بعض (lost update).
         const [batch] = await tx
@@ -67,6 +83,7 @@ router.patch(
         if (batch.status === "completed") {
           throw Object.assign(new Error("الدفعة مقفولة ولا يمكن تأكيد عمليات عليها"), { status: 409 });
         }
+        const scrapReason = Number(data.scrapQty) > 0 ? await requireScrapReason(tx, scrapReasonCode) : null;
         const [created] = await tx
           .insert(productionOperationConfirmationsTable)
           .values({
@@ -76,6 +93,9 @@ router.patch(
             recordedBy: req.user!.userId,
           })
           .returning();
+        if (scrapReason) {
+          await tx.insert(productionScrapEntriesTable).values({ batchId: batch.id, workflowOrderId: batch.workflowOrderId, source: "confirmation", qty: data.scrapQty, reasonCode: scrapReason.code, note: data.notes?.trim() || null, recordedBy: req.user!.userId });
+        }
         const produced =
           Number(batch.producedQty) +
           Number(data.goodQty) +
@@ -95,7 +115,7 @@ router.patch(
           })
           .where(eq(productionBatchesTable.id, id))
           .returning();
-        await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "production.operation.confirm", resourceType: "production_batch", resourceId: id, beforeData: { producedQty: batch.producedQty, acceptedQty: batch.acceptedQty, reworkQty: batch.reworkQty, scrapQty: batch.scrapQty }, afterData: { operationNo: data.operationNo, goodQty: data.goodQty, scrapQty: data.scrapQty, reworkQty: data.reworkQty }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
+        await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "production.operation.confirm", resourceType: "production_batch", resourceId: id, beforeData: { producedQty: batch.producedQty, acceptedQty: batch.acceptedQty, reworkQty: batch.reworkQty, scrapQty: batch.scrapQty }, afterData: { operationNo: data.operationNo, goodQty: data.goodQty, scrapQty: data.scrapQty, reworkQty: data.reworkQty, scrapReasonCode: scrapReason?.code ?? null }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
         return { confirmation: created, batch: updated };
       });
       res.json({ data: confirmation });
@@ -119,21 +139,107 @@ router.post(
         const [batch] = await tx.select().from(productionBatchesTable).where(eq(productionBatchesTable.id, id)).limit(1).for("update");
         if (!batch) throw Object.assign(new Error("دفعة الإنتاج غير موجودة"), { status: 404 });
         if (batch.status === "completed") throw Object.assign(new Error("الدفعة مقفولة ولا يمكن حسم إعادة تشغيل عليها"), { status: 409 });
-        const r = resolveRework(batch, { acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: data.reason });
+        const scrapReason = Number(data.scrapQty) > 0 ? await requireScrapReason(tx, data.reasonCode) : null;
+        const reasonText = data.reason?.trim() || scrapReason?.label || null;
+        const r = resolveRework(batch, { acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: reasonText });
         if (!r.ok) throw Object.assign(new Error(r.message), { status: r.code === "REWORK_EXCEEDS" ? 409 : 422, code: r.code });
         const [updated] = await tx
           .update(productionBatchesTable)
-          .set({ acceptedQty: r.accepted, reworkQty: r.rework, scrapQty: r.scrap, ...(data.reason?.trim() && Number(data.scrapQty) > 0 ? { scrapReason: data.reason.trim() } : {}) })
+          .set({ acceptedQty: r.accepted, reworkQty: r.rework, scrapQty: r.scrap, ...(reasonText && Number(data.scrapQty) > 0 ? { scrapReason: reasonText } : {}) })
           .where(eq(productionBatchesTable.id, id))
           .returning();
         const [row] = await tx
           .insert(productionReworkResolutionsTable)
-          .values({ batchId: id, acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: data.reason?.trim() || null, resolvedBy: req.user!.userId })
+          .values({ batchId: id, acceptedQty: data.acceptedQty, scrapQty: data.scrapQty, reason: reasonText, resolvedBy: req.user!.userId })
           .returning();
-        await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "production.rework.resolve", resourceType: "production_batch", resourceId: id, beforeData: { acceptedQty: batch.acceptedQty, reworkQty: batch.reworkQty, scrapQty: batch.scrapQty }, afterData: { acceptedQty: updated!.acceptedQty, reworkQty: updated!.reworkQty, scrapQty: updated!.scrapQty, resolvedAccepted: data.acceptedQty, resolvedScrap: data.scrapQty }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
+        if (scrapReason) {
+          await tx.insert(productionScrapEntriesTable).values({ batchId: id, workflowOrderId: batch.workflowOrderId, source: "rework", qty: data.scrapQty, reasonCode: scrapReason.code, note: data.reason?.trim() || null, recordedBy: req.user!.userId });
+        }
+        await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "production.rework.resolve", resourceType: "production_batch", resourceId: id, beforeData: { acceptedQty: batch.acceptedQty, reworkQty: batch.reworkQty, scrapQty: batch.scrapQty }, afterData: { acceptedQty: updated!.acceptedQty, reworkQty: updated!.reworkQty, scrapQty: updated!.scrapQty, resolvedAccepted: data.acceptedQty, resolvedScrap: data.scrapQty, scrapReasonCode: scrapReason?.code ?? null }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
         return { batch: updated, resolution: row };
       });
       res.json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// T2-S5 (ADR 0084): كتالوج أسباب الهالك (قابل للتعديل، بدون مسح: الإيقاف بس) + باريتو الهالك حسب السبب.
+router.get(
+  "/production-execution/scrap-reasons",
+  requireAuth,
+  requirePermission("productionWorkflow.view"),
+  async (_req, res, next) => {
+    try {
+      res.json({ data: await db.select().from(productionScrapReasonsTable).orderBy(asc(productionScrapReasonsTable.sortOrder), asc(productionScrapReasonsTable.id)) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/production-execution/scrap-reasons",
+  requireAuth,
+  requireRole(...MANAGE_SCRAP_REASON_ROLES),
+  async (req, res, next) => {
+    try {
+      const data = createScrapReasonSchema.parse(req.body);
+      const [dup] = await db.select({ id: productionScrapReasonsTable.id }).from(productionScrapReasonsTable).where(eq(productionScrapReasonsTable.code, data.code)).limit(1);
+      if (dup) throw Object.assign(new Error("الكود ده موجود قبل كده"), { status: 409, code: "SCRAP_REASON_DUPLICATE" });
+      const [row] = await db.insert(productionScrapReasonsTable).values({ code: data.code, label: data.label, sortOrder: data.sortOrder ?? 500 }).returning();
+      await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "production.scrap_reason.create", resourceType: "production_scrap_reason", resourceId: row!.id, afterData: { code: row!.code, label: row!.label }, ipAddress: req.ip, userAgent: req.get("user-agent") });
+      res.status(201).json({ data: row });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.patch(
+  "/production-execution/scrap-reasons/:id",
+  requireAuth,
+  requireRole(...MANAGE_SCRAP_REASON_ROLES),
+  async (req, res, next) => {
+    try {
+      const id = parseIdParam(req.params.id, res);
+      if (id === null) return;
+      const data = updateScrapReasonSchema.parse(req.body);
+      const [before] = await db.select().from(productionScrapReasonsTable).where(eq(productionScrapReasonsTable.id, id)).limit(1);
+      if (!before) throw Object.assign(new Error("السبب غير موجود"), { status: 404 });
+      if (before.code === "other" && data.active === false) throw Object.assign(new Error("سبب «أخرى» لازم يفضل شغّال (ملاذ أخير)"), { status: 409, code: "SCRAP_REASON_OTHER_LOCKED" });
+      const [row] = await db.update(productionScrapReasonsTable).set(data).where(eq(productionScrapReasonsTable.id, id)).returning();
+      await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "production.scrap_reason.update", resourceType: "production_scrap_reason", resourceId: id, beforeData: { label: before.label, active: before.active, sortOrder: before.sortOrder }, afterData: data, ipAddress: req.ip, userAgent: req.get("user-agent") });
+      res.json({ data: row });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+const paretoQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  orderId: z.coerce.number().int().positive().optional(),
+});
+router.get(
+  "/production-execution/scrap-pareto",
+  requireAuth,
+  requirePermission("productionWorkflow.view"),
+  async (req, res, next) => {
+    try {
+      const q = paretoQuerySchema.parse(req.query);
+      const conds = [
+        ...(q.from ? [gte(productionScrapEntriesTable.createdAt, new Date(`${q.from}T00:00:00+02:00`))] : []),
+        ...(q.to ? [lte(productionScrapEntriesTable.createdAt, new Date(`${q.to}T23:59:59.999+02:00`))] : []),
+        ...(q.orderId ? [eq(productionScrapEntriesTable.workflowOrderId, q.orderId)] : []),
+      ];
+      const [entries, reasons] = await Promise.all([
+        db.select({ reasonCode: productionScrapEntriesTable.reasonCode, qty: productionScrapEntriesTable.qty }).from(productionScrapEntriesTable).where(conds.length ? and(...conds) : undefined),
+        db.select({ code: productionScrapReasonsTable.code, label: productionScrapReasonsTable.label }).from(productionScrapReasonsTable),
+      ]);
+      res.json(buildPareto(entries, new Map(reasons.map((r) => [r.code, r.label]))));
     } catch (err) {
       next(err);
     }

@@ -25,3 +25,11 @@
 .prd-var-wrap { overflow-x: auto; }
 .prd-var-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm, 0.875rem); }
 .prd-var-table th, .prd-var-table td { padding: 0.35rem 0.5rem; text-align: start; border-block-end: 1px solid var(--c-border-1); white-space: nowrap; }
+
+.prd-pareto { margin-block-start: var(--s-4, 1rem); }
+.prd-pareto-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.prd-pareto-head { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.prd-pareto-bar { height: 0.5rem; border-radius: var(--r-sm); background: var(--c-border-1); overflow: hidden; }
+.prd-pareto-bar > span { display: block; height: 100%; background: var(--c-brand); }
+.prd-scrap-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.prd-scrap-reasons li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }

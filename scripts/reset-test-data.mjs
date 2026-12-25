@@ -43,6 +43,7 @@ const ALWAYS_PROTECTED = [
   "chat_push_subscriptions", // أجهزة المستخدمين
   "chat_staff_access",
   "warehouse_keepers", // تعيين أمناء المخازن
+  "production_scrap_reasons", // كتالوج أسباب الهالك (إعداد)
   // إعدادات النظام
   "system_settings",
   "_migrations_applied",

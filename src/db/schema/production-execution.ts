@@ -1,6 +1,6 @@
 /** @format */
 
-import { index, integer, jsonb, numeric, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, numeric, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { productionBatchesTable } from "./operations";
 import { productionWorkflowOrdersTable } from "./production-workflow";
@@ -67,6 +67,7 @@ export const resolveReworkSchema = z.object({
   acceptedQty: z.string().regex(/^\d+(\.\d{1,3})?$/).default("0"),
   scrapQty: z.string().regex(/^\d+(\.\d{1,3})?$/).default("0"),
   reason: z.string().trim().max(500).optional().nullable(),
+  reasonCode: z.string().trim().max(40).optional().nullable(),
 });
 
 export const NOTE_KINDS = ["observation", "issue", "instruction", "handover"] as const;
@@ -177,6 +178,8 @@ export const createOperationConfirmationSchema = z.object({
   scrapQty: z.string().regex(/^\d+(\.\d{1,3})?$/).default("0"),
   reworkQty: z.string().regex(/^\d+(\.\d{1,3})?$/).default("0"),
   notes: z.string().trim().max(1000).optional().nullable(),
+  // T2-S5: إجباري لما scrapQty > 0 (التحقق في المسار لأنه بيعتمد على كتالوج الأسباب)
+  scrapReasonCode: z.string().trim().max(40).optional().nullable(),
 });
 
 export const createNcrSchema = z.object({
@@ -198,4 +201,46 @@ export const createTraceabilitySchema = z.object({
   referenceType: z.string().trim().max(80).optional().nullable(),
   referenceId: z.number().int().positive().optional().nullable(),
   metadata: z.record(z.string(), z.unknown()).default({}),
+});
+
+// T2-S5 (ADR 0084): كتالوج أسباب الهالك (قابل للتعديل من الواجهة، بدون مسح) وسجل الهالك الثابت بسبب لكل كمية.
+export const productionScrapReasonsTable = pgTable("production_scrap_reasons", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  label: text("label").notNull(),
+  active: boolean("active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(100),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const productionScrapEntriesTable = pgTable(
+  "production_scrap_entries",
+  {
+    id: serial("id").primaryKey(),
+    batchId: integer("batch_id").notNull().references(() => productionBatchesTable.id),
+    workflowOrderId: integer("workflow_order_id").notNull().references(() => productionWorkflowOrdersTable.id),
+    source: text("source").notNull(), // confirmation | rework
+    qty: numeric("qty", { precision: 14, scale: 3 }).notNull(),
+    reasonCode: text("reason_code").notNull().references(() => productionScrapReasonsTable.code),
+    note: text("note"),
+    recordedBy: integer("recorded_by").notNull().references(() => systemUsersTable.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    batchIdx: index("production_scrap_entries_batch_idx").on(table.batchId),
+    reasonIdx: index("production_scrap_entries_reason_idx").on(table.reasonCode, table.createdAt),
+    orderIdx: index("production_scrap_entries_order_idx").on(table.workflowOrderId),
+  }),
+);
+
+export const SCRAP_REASON_CODE_RE = /^[a-z][a-z0-9_]{1,39}$/;
+export const createScrapReasonSchema = z.object({
+  code: z.string().trim().regex(SCRAP_REASON_CODE_RE, "الكود حروف إنجليزية صغيرة وأرقام و_ (من 2 لـ 40)"),
+  label: z.string().trim().min(2).max(80),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
+});
+export const updateScrapReasonSchema = z.object({
+  label: z.string().trim().min(2).max(80).optional(),
+  active: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
 });
