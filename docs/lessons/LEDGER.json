@@ -353,6 +353,20 @@
         "REWORK_UNRESOLVED",
         "production_rework_resolutions_scrap_reason_ck"
       ]
+    },
+    {
+      "id": "L26",
+      "title": "فرق الخامات الفعلي عن المجمّد لازم يتحسب من الصافي المستلم بالـ BigInt وتكلفته من avg_cost",
+      "rule": "مقارنة الصرف بالمجمّد تعتمد على التحويلات المستلمة فقط (صرف − مرتجع)، والتكلفة من avg_cost ثم unit_price، وقيمة الفرق لأدوار التكلفة فقط.",
+      "test": "src/materialVariance.regression.test.ts",
+      "ref": "ADR 0083; ISA-95 Part 2; SAP CO-PC usage variance",
+      "severity": "medium",
+      "date": "2026-12-25",
+      "guards": [
+        "/production-workflow/:id/material-variance",
+        "canCost ? new Map(",
+        "Number(costRow.avgCost) > 0 ? String(costRow.avgCost)"
+      ]
     }
   ]
 }

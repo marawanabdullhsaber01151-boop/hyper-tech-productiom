@@ -57,7 +57,10 @@ import { inScope } from "../lib/warehouseAccess";
 import { assessReceipt } from "../lib/executionLinkCore";
 import { assertBatchesReadyForCompletion } from "../lib/orderBatchGate";
 import { loadSettingValues } from "../lib/settingsStore";
-import { deliveryTolerancePct } from "../domain/settings-registry";
+import { deliveryTolerancePct, materialVarianceTolerancePct } from "../domain/settings-registry";
+import { computeMaterialVariance, varianceSummary, type FrozenMaterial } from "../lib/materialVarianceCore";
+import { FINISHED_WORKFLOW_STATUSES } from "../lib/cancellation";
+import { BOM_COST_ROLES } from "../lib/bomExplosionCore";
 import { wipInventoryItemForRecipe, wipSuggestionsFor } from "../lib/wipItems";
 import { PARENT_LINK_MESSAGES, WIP_ORDER_DONE_STATUSES, netWipNeed, parentLinkError } from "../lib/wipNettingCore";
 import { isCustomerCancelled, lateCancelDeliveryViolation, lateCancelStockNote } from "../lib/cancellation";
@@ -1163,6 +1166,41 @@ router.patch(
         message: "تم استلام الأمر وإرساله تلقائيًا لمدير المخازن لفحص المواد.",
         data: updated,
       });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// T2-S4 (ADR 0083): المصروف فعليًا من المخزن للأمر (بعد المرتجع) مقابل الخامات المجمّدة عليه. التكلفة لأدوار التكلفة بس.
+router.get(
+  "/production-workflow/:id/material-variance",
+  requireAuth,
+  requireRole("warehouse_manager", "storekeeper", "operations_manager", "production_manager", "production_controller", "supervisor", "executive_manager", "chairman"),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = parseIdParam(req.params.id, res);
+      if (id === null) return;
+      const [order] = await db.select({ id: productionWorkflowOrdersTable.id, status: productionWorkflowOrdersTable.workflowStatus, requested: productionWorkflowOrdersTable.requestedMaterials }).from(productionWorkflowOrdersTable).where(eq(productionWorkflowOrdersTable.id, id)).limit(1);
+      if (!order) { res.status(404).json({ error: { message: "الأمر غير موجود" } }); return; }
+      const frozen = (Array.isArray(order.requested) ? order.requested : []) as FrozenMaterial[];
+      const transfers = await db
+        .select({ inventoryItemId: operationTransfersTable.inventoryItemId, direction: operationTransfersTable.direction, quantity: operationTransfersTable.quantity, status: operationTransfersTable.status })
+        .from(operationTransfersTable)
+        .where(and(eq(operationTransfersTable.workflowOrderId, id), inArray(operationTransfersTable.direction, ["warehouse_to_operations", "operations_to_warehouse"])));
+      const typed = transfers.filter((t): t is typeof t & { inventoryItemId: number } => t.inventoryItemId !== null);
+      const ids = [...new Set([...frozen.map((f) => Number(f.inventoryItemId)), ...typed.map((t) => t.inventoryItemId)].filter((n) => Number.isInteger(n) && n > 0))];
+      const items = ids.length ? await db.select({ id: inventoryItemsTable.id, name: inventoryItemsTable.name, unit: inventoryItemsTable.unit, avgCost: inventoryItemsTable.avgCost, unitPrice: inventoryItemsTable.unitPrice }).from(inventoryItemsTable).where(inArray(inventoryItemsTable.id, ids)) : [];
+      const canCost = (BOM_COST_ROLES as readonly string[]).includes(req.user!.role);
+      const rows = computeMaterialVariance({
+        frozen: frozen.map((f) => ({ ...f, unit: f.unit || items.find((i) => i.id === Number(f.inventoryItemId))?.unit || "" })),
+        transfers: typed,
+        names: new Map(items.map((i) => [i.id, i.name])),
+        unitCost: canCost ? new Map(items.map((i) => [i.id, Number(i.avgCost) > 0 ? String(i.avgCost) : Number(i.unitPrice) > 0 ? String(i.unitPrice) : null])) : undefined,
+        tolerancePct: materialVarianceTolerancePct(await loadSettingValues(db)),
+        orderDone: FINISHED_WORKFLOW_STATUSES.has(order.status),
+      }).map((r) => (r.unit ? r : { ...r, unit: items.find((i) => i.id === r.inventoryItemId)?.unit ?? "" }));
+      res.json({ rows, summary: varianceSummary(rows), tolerancePct: materialVarianceTolerancePct(await loadSettingValues(db)), canSeeCost: canCost });
     } catch (err) {
       next(err);
     }

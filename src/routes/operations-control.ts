@@ -485,13 +485,15 @@ router.patch("/operations-control/transfers/:id/receive",
              const [order] = await tx.select({ salesOrderId: productionWorkflowOrdersTable.salesOrderId }).from(productionWorkflowOrdersTable).where(eq(productionWorkflowOrdersTable.id, received.workflowOrderId)).limit(1);
              await consumePlanReservation(tx, { salesOrderId: order?.salesOrderId ?? null, inventoryItemId: received.inventoryItemId, qty: received.quantity });
            }
-           const [costItem] = await tx.select({ unitPrice: inventoryItemsTable.unitPrice }).from(inventoryItemsTable).where(eq(inventoryItemsTable.id, received.inventoryItemId)).limit(1);
-           const cost = transferCostAmount(received.direction, received.quantity, costItem?.unitPrice ?? null);
+           // U7: التكلفة من متوسط تكلفة الصنف (بدقة 4 خانات) لو معروف، وإلا من سعر الوحدة المرجعي
+           const [costRow] = await tx.select({ unitPrice: inventoryItemsTable.unitPrice, avgCost: inventoryItemsTable.avgCost }).from(inventoryItemsTable).where(eq(inventoryItemsTable.id, received.inventoryItemId)).limit(1);
+           const costItem = { unitPrice: costRow && Number(costRow.avgCost) > 0 ? String(costRow.avgCost) : costRow?.unitPrice ?? null };
+           const cost = transferCostAmount(received.direction, received.quantity, costItem.unitPrice);
            if (cost !== null) {
              // تكلفة الخامة بتتسجل تلقائي على أمر الإنتاج (والرجوع للمخزن بيقلّلها).
              await tx.insert(productionCostEntriesTable).values({
                workflowOrderId: received.workflowOrderId, costType: "material", amount: String(cost), quantity: received.quantity,
-               unitRate: costItem?.unitPrice ?? null, sourceType: "stock_movement", sourceId: received.id,
+               unitRate: costItem.unitPrice, sourceType: "stock_movement", sourceId: received.id,
                note: `تحويل تشغيلي #${received.id}`, status: "approved", createdBy: req.user!.userId,
              });
            }

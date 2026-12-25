@@ -21,3 +21,7 @@
 .prd-warn { margin: 0; font-size: var(--fs-sm); color: var(--c-danger-text); font-weight: 600; }
 .prd-ok { margin: 0; font-size: var(--fs-sm); color: var(--c-success-text); font-weight: 600; }
 .prd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.prd-var-wrap { overflow-x: auto; }
+.prd-var-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm, 0.875rem); }
+.prd-var-table th, .prd-var-table td { padding: 0.35rem 0.5rem; text-align: start; border-block-end: 1px solid var(--c-border-1); white-space: nowrap; }

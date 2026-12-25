@@ -12,6 +12,7 @@ import { MaterialsDialog } from "./ProductionMaterials";
 import { QtyCell } from "./QtyCell";
 import { InternalOrderDialog } from "./ProductionInternalOrder";
 import { OrderNotes } from "./ProductionNotes";
+import { MaterialVariance } from "./MaterialVariance";
 import { normalizeNumber } from "./recipesCore";
 import { canReadNotes, hoursLabel, stalledMap, type StalledRow } from "./oversightCore";
 import {
@@ -239,6 +240,7 @@ function OrderDetail({ row, role, stalledRow, userId, onClose, onAction, onDupli
           {canEditNeededBy(userId, row) ? <Button size="sm" variant="secondary" onClick={() => onAction("due")}>{t("prd.ord.act.due")}</Button> : null}
           {canSetLength(role, row) ? <Button size="sm" variant="secondary" onClick={() => onAction("length")}>{t("prd.ord.act.length")}</Button> : null}
         </div>
+        <MaterialVariance orderId={row.id} />
         <OrderNotes orderId={row.id} role={role} />
         <p class="prd-muted">{t("prd.ord.d.otherBoards")}</p>
         {life.error ? <InlineAlert tone="warn">{t("prd.ord.d.lifecycleFail")}</InlineAlert> : null}
