@@ -142,3 +142,10 @@ export function reworkResolvePayload(f: ReworkResolveInput): { acceptedQty: stri
   const scrapQty = shown(milli(f.scrapQty) ?? 0n);
   return { acceptedQty: shown(milli(f.acceptedQty) ?? 0n), scrapQty, ...(reason ? { reason } : {}), ...(code && scrapQty !== "0" ? { reasonCode: code } : {}) };
 }
+
+/* ---------------- حالات عدم المطابقة المفتوحة (T2-S6، ADR 0085) ---------------- */
+export interface NcrLite { ncrNumber: string; batchId: number | null; status: string }
+/** أرقام حالات عدم المطابقة المفتوحة على الدفعة (بتمنع قفلها). */
+export function openNcrNumbersForBatch(rows: readonly NcrLite[], batchId: number): string[] {
+  return rows.filter((n) => n.status !== "closed" && n.batchId === batchId).map((n) => n.ncrNumber);
+}

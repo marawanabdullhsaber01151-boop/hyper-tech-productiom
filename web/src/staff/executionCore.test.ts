@@ -114,3 +114,12 @@ describe("حسم إعادة التشغيل (S3)", () => {
     expect(reworkResolvePayload({ acceptedQty: "4", scrapQty: "", reason: "  كسر " })).toEqual({ acceptedQty: "4", scrapQty: "0", reason: "كسر" });
   });
 });
+
+import { openNcrNumbersForBatch } from "./executionCore";
+describe("حالات عدم المطابقة المفتوحة (S6)", () => {
+  it("المفتوحة على نفس الدفعة بس", () => {
+    const rows = [{ ncrNumber: "N1", batchId: 5, status: "open" }, { ncrNumber: "N2", batchId: 5, status: "closed" }, { ncrNumber: "N3", batchId: 6, status: "open" }, { ncrNumber: "N4", batchId: null, status: "open" }];
+    expect(openNcrNumbersForBatch(rows, 5)).toEqual(["N1"]);
+    expect(openNcrNumbersForBatch(rows, 9)).toEqual([]);
+  });
+});

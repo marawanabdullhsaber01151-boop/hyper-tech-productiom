@@ -60,3 +60,23 @@ export function checkQualityDone(input: {
     return { ok: false, code: "PASS_BELOW_RATE_NEEDS_NOTES", message: `نسبة النجاح ${rate}% أقل من ${QUALITY_PASS_RATE}%، اكتب مبرر الاعتماد في الملاحظات` };
   return { ok: true, rate };
 }
+
+/* ───────── T2-S6 (ADR 0085): حالة عدم مطابقة مفتوحة تمنع قفل الدفعة واكتمال الأمر ───────── */
+export type NcrGateCode = "NCR_OPEN_ON_BATCH" | "NCR_OPEN_ON_ORDER";
+export interface OpenNcrLike { ncrNumber: string; batchId: number | null; status: string }
+
+/**
+ * ISO 9001:2015 البند 8.7: المنتج غير المطابق لازم يتحدد مصيره (إصلاح/هالك/فرز/قبول بتنازل) قبل الإفراج عنه.
+ * - قفل دفعة: أي NCR مفتوحة على نفس الدفعة تمنع.
+ * - اكتمال أمر: أي NCR مفتوحة على الأمر (على دفعة أو على الأمر نفسه) تمنع.
+ */
+export function ncrGateError(ncrs: readonly OpenNcrLike[], scope: { batchId?: number }): { code: NcrGateCode; message: string; ncrNumbers: string[] } | null {
+  const open = ncrs.filter((n) => n.status !== "closed");
+  const hits = scope.batchId === undefined ? open : open.filter((n) => n.batchId === scope.batchId);
+  if (!hits.length) return null;
+  const nums = hits.map((n) => n.ncrNumber);
+  const shown = nums.slice(0, 3).join("، ") + (nums.length > 3 ? ` و${nums.length - 3} كمان` : "");
+  return scope.batchId === undefined
+    ? { code: "NCR_OPEN_ON_ORDER", message: `فيه حالة عدم مطابقة مفتوحة على الأمر (${shown}) — اقفلها بالسبب الجذري والإجراء التصحيحي الأول`, ncrNumbers: nums }
+    : { code: "NCR_OPEN_ON_BATCH", message: `فيه حالة عدم مطابقة مفتوحة على الدفعة دي (${shown}) — اقفلها الأول قبل قفل الدفعة`, ncrNumbers: nums };
+}

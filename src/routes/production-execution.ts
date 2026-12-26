@@ -33,6 +33,7 @@ import { nextPhase0Number } from "../lib/phase0";
 import { writeAuditEvent } from "../lib/governance";
 import { resolveRework } from "../lib/reworkCore";
 import { buildPareto } from "../lib/scrapParetoCore";
+import { assertNoOpenNcrOnBatch } from "../lib/orderBatchGate";
 import { NCR_CLOSE_ROLES, NCR_DISPOSITIONS, checkNcrClose } from "../lib/productionQualityCore";
 
 const router = Router();
@@ -286,6 +287,8 @@ router.patch(
         if (Number(batch.producedQty) <= 0) {
           throw Object.assign(new Error("لا يمكن قفل دفعة لم يُسجَّل عليها إنتاج"), { status: 400 });
         }
+        // T2-S6 (ADR 0085): عدم مطابقة مفتوحة على الدفعة تمنع القفل
+        await assertNoOpenNcrOnBatch(tx, batch.workflowOrderId, batch.id);
         validateBatchQuantities({
           producedQty: Number(batch.producedQty),
           acceptedQty: Number(batch.acceptedQty),

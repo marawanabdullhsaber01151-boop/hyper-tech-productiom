@@ -382,6 +382,20 @@
         "/production-execution/scrap-pareto",
         "production_scrap_entries_qty_ck"
       ]
+    },
+    {
+      "id": "L28",
+      "title": "المنتج غير المطابق مايتفرجش عنه: NCR مفتوحة تمنع قفل الدفعة واكتمال الأمر من نفس البوابة",
+      "rule": "أي مسار بيقفل دفعة أو بيكمّل أمر لازم يعدّي على بوابة واحدة بتفحص NCR المفتوحة تحت نفس معاملة القفل؛ المقفولة بس هي اللي تعدّي.",
+      "test": "src/ncrGate.regression.test.ts",
+      "ref": "ADR 0085; ISO 9001:2015 8.6 & 8.7; IATF 16949 8.7.1",
+      "severity": "high",
+      "date": "2026-12-26",
+      "guards": [
+        "assertNoOpenNcrOnBatch(tx, batch.workflowOrderId, batch.id)",
+        "ncrGateError(await openNcrsOfOrder(tx, orderId), {})",
+        "ne(productionNcrsTable.status, \"closed\")"
+      ]
     }
   ]
 }

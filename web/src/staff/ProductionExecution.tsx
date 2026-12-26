@@ -8,7 +8,7 @@ import { t, type CopyKey } from "../copy";
 import { Button, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, StatusPill, Textarea, type Column } from "../design/components";
 import { Plus } from "../design/icons";
 import { formatNumber } from "../lib/format";
-import { DOWNTIME_REASONS, EXEC_QTY_RE, batchBalance, canConfirmBatch, canExecuteBatch, closeBlockReason, confirmError, confirmPayload, downtimeError, downtimePayload, reworkLeft, reworkResolveError, reworkResolvePayload, type BatchLike } from "./executionCore";
+import { DOWNTIME_REASONS, EXEC_QTY_RE, batchBalance, canConfirmBatch, canExecuteBatch, closeBlockReason, confirmError, confirmPayload, downtimeError, downtimePayload, reworkLeft, reworkResolveError, reworkResolvePayload, openNcrNumbersForBatch, type BatchLike, type NcrLite } from "./executionCore";
 import { ncrOrderOk } from "./productionRules";
 import { ScrapPareto, ScrapReasonSelect, useScrapReasons } from "./ScrapReasons";
 
@@ -240,6 +240,9 @@ function CloseDialog({ batch, onClose, onDone }: { batch: ExecBatch; onClose: ()
   const bal = batchBalance(batch);
   const block = closeBlockReason(batch);
   const short = !block && Number(batch.acceptedQty) + 0.0005 < Number(batch.plannedQty);
+  // S6: لو الدور ماينفعش يقرا الـNCR، السيرفر لسه بيفرض المنع برسالة واضحة
+  const ncrs = useQuery((signal) => api.get<NcrLite[]>("/production-execution/ncrs", { signal }), []);
+  const openNcrs = Array.isArray(ncrs.data) ? openNcrNumbersForBatch(ncrs.data, batch.id) : [];
   const save = async () => {
     const ok = await act.run(async () => {
       await api.patch<unknown>(`/production-execution/batches/${batch.id}/close`, {});
@@ -248,10 +251,11 @@ function CloseDialog({ batch, onClose, onDone }: { batch: ExecBatch; onClose: ()
     if (ok) await onDone();
   };
   return (
-    <Dialog open onClose={onClose} title={t("prd.ex.cl.title", { no: batch.batchNumber })} footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button loading={act.busy} disabled={block !== null} onClick={() => void save()}>{t("prd.ex.cl.confirm")}</Button></>}>
+    <Dialog open onClose={onClose} title={t("prd.ex.cl.title", { no: batch.batchNumber })} footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button loading={act.busy} disabled={block !== null || openNcrs.length > 0} onClick={() => void save()}>{t("prd.ex.cl.confirm")}</Button></>}>
       <div class="prd-form">
         <p>{t("prd.ex.cl.summary", { produced: fmt(bal.produced), accepted: fmt(Number(batch.acceptedQty)), rework: fmt(Number(batch.reworkQty)), scrap: fmt(Number(batch.scrapQty)) })}</p>
-        {block ? <InlineAlert tone="warn">{t(`prd.ex.block.${block}` as CopyKey, { gap: fmt(bal.gap) })}</InlineAlert> : <InlineAlert tone="success">{t("prd.ex.cl.ok")}</InlineAlert>}
+        {block ? <InlineAlert tone="warn">{t(`prd.ex.block.${block}` as CopyKey, { gap: fmt(bal.gap) })}</InlineAlert> : openNcrs.length ? null : <InlineAlert tone="success">{t("prd.ex.cl.ok")}</InlineAlert>}
+        {openNcrs.length ? <InlineAlert tone="warn">{t("prd.ex.block.ncr", { nos: openNcrs.join(", ") })}</InlineAlert> : null}
         {short ? <InlineAlert tone="warn">{t("prd.ex.cl.short", { accepted: fmt(Number(batch.acceptedQty)), planned: fmt(Number(batch.plannedQty)) })}</InlineAlert> : null}
       </div>
     </Dialog>
