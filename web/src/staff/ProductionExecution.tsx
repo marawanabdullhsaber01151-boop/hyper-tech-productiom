@@ -22,7 +22,7 @@ interface Downtime { id: number; reasonCode: string; minutes: number; notes: str
 interface Stage { key: string; shortName: string; orderCount: number }
 interface Cycle { stages: Stage[] }
 
-const val = (e: Event) => (e.target as HTMLInputElement).value;
+export const val = (e: Event) => (e.target as HTMLInputElement).value;
 const fmt = (n: number) => formatNumber(n);
 const reasonLabel = (c: string) => ((DOWNTIME_REASONS as readonly string[]).includes(c) ? t(`prd.ex.dt.reason.${c}` as CopyKey) : c);
 const statusTone = (s: string) => (s === "completed" ? "success" : s === "in_progress" ? "info" : "neutral");

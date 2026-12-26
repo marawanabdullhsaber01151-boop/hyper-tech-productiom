@@ -396,6 +396,21 @@
         "ncrGateError(await openNcrsOfOrder(tx, orderId), {})",
         "ne(productionNcrsTable.status, \"closed\")"
       ]
+    },
+    {
+      "id": "L29",
+      "title": "كارت التشغيل: بدء الماكينة محكوم بالقاعدة والبوابة، ونهايته بتمر على التأكيد المشترك",
+      "rule": "البدء تحت قفل صف الكارت بفحص حالة الماكينة ومعايرتها وصيانتها وفحص الأدوات؛ منع التشغيل المزدوج بفهرس فريد جزئي؛ نهاية الكارت تستخدم recordOperationConfirmation (مصدر واحد)؛ العامل بحسابه على كروته فقط.",
+      "test": "src/jobCards.regression.test.ts",
+      "ref": "ADR 0086; ISA-95 Part 2; ISO 9001:2015 7.1.5 & 8.5.1",
+      "severity": "high",
+      "date": "2026-12-26",
+      "guards": [
+        "recordOperationConfirmation(",
+        "startGateError(machine, body.toolsChecked, todayCairo(new Date()))",
+        ".for(\"update\", { of: productionJobCardsTable })",
+        "production_job_cards_one_running_machine"
+      ]
     }
   ]
 }

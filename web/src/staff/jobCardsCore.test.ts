@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { assignError, assignPayload, cardActions, elapsedMin, finishError, finishPayload, machineIssue } from "./jobCardsCore";
+
+const form = { batchId: "3", operationNo: "20", operationName: "", machineId: "5", workerId: "7", shiftCode: "", plannedQty: "100" };
+describe("jobCardsCore (web)", () => {
+  it("machineIssue: الحالة ثم المعايرة ثم الصيانة (استحقاق اليوم مقبول)", () => {
+    const ok = { status: "available", calibrationDueDate: "2026-12-26", maintenanceDueDate: null };
+    expect(machineIssue(ok, "2026-12-26")).toBeNull();
+    expect(machineIssue(ok, "2026-12-27")).toBe("calibration");
+    expect(machineIssue({ ...ok, status: "maintenance" }, "2026-12-26")).toBe("status");
+    expect(machineIssue({ ...ok, calibrationDueDate: null, maintenanceDueDate: "2026-12-01" }, "2026-12-26")).toBe("maintenance");
+  });
+  it("assignError بالترتيب، والاسم مطلوب لما مفيش مسار بس", () => {
+    expect(assignError(form, true)).toBeNull();
+    expect(assignError(form, false)).toBe("name");
+    expect(assignError({ ...form, batchId: "" }, true)).toBe("batch");
+    expect(assignError({ ...form, operationNo: "0" }, true)).toBe("operation");
+    expect(assignError({ ...form, machineId: "" }, true)).toBe("machine");
+    expect(assignError({ ...form, workerId: "" }, true)).toBe("worker");
+    expect(assignError({ ...form, plannedQty: "0" }, true)).toBe("qty");
+    expect(assignError({ ...form, plannedQty: "1.2345" }, true)).toBe("qty");
+  });
+  it("assignPayload: الاسم بيتبعت من غير مسار بس", () => {
+    expect(assignPayload({ ...form, operationName: "قطع" }, true)).not.toHaveProperty("operationName");
+    expect(assignPayload({ ...form, operationName: "قطع", shiftCode: "A" }, false)).toMatchObject({ operationName: "قطع", shiftCode: "A", plannedQty: "100", machineId: 5 });
+  });
+  it("finishError وfinishPayload", () => {
+    expect(finishError({ goodQty: "", scrapQty: "", reworkQty: "", scrapReasonCode: "" })).toBe("empty");
+    expect(finishError({ goodQty: "5", scrapQty: "x", reworkQty: "", scrapReasonCode: "" })).toBe("qty");
+    expect(finishError({ goodQty: "5", scrapQty: "1", reworkQty: "", scrapReasonCode: "" })).toBe("scrapReason");
+    expect(finishError({ goodQty: "5", scrapQty: "1", reworkQty: "", scrapReasonCode: "flash" })).toBeNull();
+    expect(finishPayload({ goodQty: "5", scrapQty: "", reworkQty: "", scrapReasonCode: "flash" })).toEqual({ goodQty: "5", scrapQty: "0", reworkQty: "0" });
+    expect(finishPayload({ goodQty: "5", scrapQty: "2", reworkQty: "", scrapReasonCode: "flash" })).toMatchObject({ scrapReasonCode: "flash" });
+  });
+  it("elapsedMin وcardActions", () => {
+    expect(elapsedMin("2026-12-26T08:00:00Z", "2026-12-26T09:30:00Z")).toBe(90);
+    expect(elapsedMin(null, "2026-12-26T09:30:00Z")).toBeNull();
+    expect(elapsedMin("2026-12-26T10:00:00Z", "2026-12-26T09:00:00Z")).toBeNull();
+    expect(cardActions("assigned", false)).toEqual({ start: true, finish: false, cancel: false });
+    expect(cardActions("running", true)).toEqual({ start: false, finish: true, cancel: true });
+    expect(cardActions("done", true)).toEqual({ start: false, finish: false, cancel: false });
+  });
+});

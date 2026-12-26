@@ -29,7 +29,7 @@ describe("scrapParetoCore — باريتو الهالك (L27)", () => {
   });
   it("حراسة: المسارات والهجرة وربط الهالك بالسبب", () => {
     const route = readFileSync("src/routes/production-execution.ts", "utf8");
-    expect(route).toContain("requireScrapReason(tx, scrapReasonCode)");
+    expect(readFileSync("src/lib/operationConfirm.ts", "utf8")).toContain("requireScrapReason(tx, scrapReasonCode)");
     expect(route).toContain("requireScrapReason(tx, data.reasonCode)");
     expect(route).toContain("/production-execution/scrap-pareto");
     expect(route).toContain("SCRAP_REASON_OTHER_LOCKED");

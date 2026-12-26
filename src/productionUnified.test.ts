@@ -53,14 +53,18 @@ describe("صفحة الإنتاج الموحّدة", () => {
   });
 
   it("تأكيد العملية وقفل الدفعة بيتسجّلوا في سجل التدقيق جوّه نفس المعاملة وبقفل صف", () => {
+    // تأكيد العملية اتنقل لمصدر واحد مشترك بين التأكيد المباشر وكارت التشغيل (ADR 0086)
+    const lib = read("src/lib/operationConfirm.ts");
+    const at = lib.indexOf('actionKey: "production.operation.confirm"');
+    expect(at).toBeGreaterThan(0);
+    expect(lib.slice(at, at + 900)).toContain("executor: tx");
+    expect(lib).toContain('.for("update")');
     const src = read("src/routes/production-execution.ts");
-    for (const key of ["production.operation.confirm", "production.batch.close"]) {
-      const at = src.indexOf(`actionKey: "${key}"`);
-      expect(at).toBeGreaterThan(0);
-      expect(src.slice(at, at + 700)).toContain("executor: tx");
-    }
+    const closeAt = src.indexOf('actionKey: "production.batch.close"');
+    expect(closeAt).toBeGreaterThan(0);
+    expect(src.slice(closeAt, closeAt + 700)).toContain("executor: tx");
     const confirm = src.slice(src.indexOf('"/production-execution/batches/:id/confirm"'), src.indexOf('"/production-execution/batches/:id/close"'));
-    expect(confirm).toContain('.for("update")');
+    expect(confirm).toContain("recordOperationConfirmation(tx, id, data, scrapReasonCode");
   });
 
   it("الراوتر الجديد في الويب محمي بأدوار الصفحة", () => {
