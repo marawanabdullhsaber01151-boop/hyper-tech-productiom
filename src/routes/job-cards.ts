@@ -1,7 +1,7 @@
 /** @format */
 // T4-A (ADR 0086): عمال المصنع + كروت التشغيل (عملية ← ماكينة ← عامل ← كمية).
 import { Router } from "express";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import {
@@ -12,6 +12,7 @@ import {
   finishJobCardSchema,
   foundationMachinesTable,
   productionBatchesTable,
+  productionDowntimesTable,
   productionJobCardsTable,
   productionWorkflowOrdersTable,
   startJobCardSchema,
@@ -24,7 +25,8 @@ import { nextPhase0Number } from "../lib/phase0";
 import { todayCairo } from "../lib/operationsCapacityCore";
 import { hasPermission } from "../lib/permissionProbe";
 import { recordOperationConfirmation } from "../lib/operationConfirm";
-import { canActOnCard, canTransition, finishQtyError, startGateError, type JobCardStatus } from "../lib/jobCardsCore";
+import { canActOnCard, canTransition, finishQtyError, openStoppageBlocksClose, startGateError, stoppageStartError, type JobCardStatus } from "../lib/jobCardsCore";
+import { isStoppageReason, stoppageMinutes } from "../domain/oee";
 import { parseRoutingOps } from "../lib/jobCardsRouting";
 
 const router = Router();
@@ -138,7 +140,16 @@ router.get("/job-cards", requireAuth, async (req, res, next) => {
       .where(conds.length ? and(...conds) : undefined)
       .orderBy(desc(productionJobCardsTable.id))
       .limit(300);
-    res.json({ data: rows.map((r) => ({ ...r.card, workerName: r.workerName, workerCode: r.workerCode, machineName: r.machineName, machineCode: r.machineCode, batchNumber: r.batchNumber, orderNumber: r.orderNumber })) });
+    const ids = rows.map((r) => r.card.id);
+    const stops = ids.length
+      ? await db
+          .select({ jobCardId: productionDowntimesTable.jobCardId, minutes: sql<number>`coalesce(sum(${productionDowntimesTable.minutes}) filter (where ${productionDowntimesTable.endedAt} is not null), 0)::int`, openId: sql<number | null>`max(${productionDowntimesTable.id}) filter (where ${productionDowntimesTable.endedAt} is null)` })
+          .from(productionDowntimesTable)
+          .where(and(isNotNull(productionDowntimesTable.jobCardId), inArray(productionDowntimesTable.jobCardId, ids)))
+          .groupBy(productionDowntimesTable.jobCardId)
+      : [];
+    const stopBy = new Map(stops.map((x) => [x.jobCardId, x]));
+    res.json({ data: rows.map((r) => ({ ...r.card, stoppageMinutes: stopBy.get(r.card.id)?.minutes ?? 0, openStoppageId: stopBy.get(r.card.id)?.openId ?? null, workerName: r.workerName, workerCode: r.workerCode, machineName: r.machineName, machineCode: r.machineCode, batchNumber: r.batchNumber, orderNumber: r.orderNumber })) });
   } catch (err) { next(err); }
 });
 
@@ -173,6 +184,11 @@ router.post("/job-cards", requireAuth, requirePermission(MANAGE), async (req, re
   } catch (err) { next(err); }
 });
 
+async function openStoppageOf(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], cardId: number) {
+  const [row] = await tx.select().from(productionDowntimesTable).where(and(eq(productionDowntimesTable.jobCardId, cardId), isNull(productionDowntimesTable.endedAt))).limit(1).for("update");
+  return row ?? null;
+}
+
 async function loadForAction(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], id: number) {
   const [row] = await tx
     .select({ card: productionJobCardsTable, workerUserId: factoryWorkersTable.userId })
@@ -184,6 +200,51 @@ async function loadForAction(tx: Parameters<Parameters<typeof db.transaction>[0]
   if (!row) throw fail(404, "الكارت غير موجود");
   return row;
 }
+
+const startStoppageBody = z.object({ reasonCode: z.string().trim().min(1).max(80), notes: z.string().trim().max(1000).optional().nullable() });
+
+// T4-B (ADR 0087): توقف الماكينة على الكارت — بيكتب في production_downtimes (أساس OEE) مربوط بالكارت والماكينة والدفعة.
+router.post("/job-cards/:id/stoppage", requireAuth, async (req, res, next) => {
+  try {
+    const id = parseIdParam(req.params.id, res);
+    if (id === null) return;
+    const body = startStoppageBody.parse(req.body);
+    if (!isStoppageReason(body.reasonCode)) throw fail(400, "سبب التوقف غير معروف", "STOPPAGE_REASON_INVALID");
+    const mode = await actorMode(req);
+    const row = await db.transaction(async (tx) => {
+      const { card, workerUserId } = await loadForAction(tx, id);
+      if (!canActOnCard({ ...mode, actorUserId: req.user!.userId }, workerUserId)) throw fail(403, "الكارت ده مش بتاعك", "FORBIDDEN");
+      const gate = stoppageStartError(card.status as JobCardStatus, !!(await openStoppageOf(tx, id)));
+      if (gate) throw fail(409, gate.message, gate.code);
+      const [open] = await tx.select({ id: productionDowntimesTable.id }).from(productionDowntimesTable).where(and(eq(productionDowntimesTable.machineId, card.machineId), isNull(productionDowntimesTable.endedAt))).limit(1);
+      if (open) throw fail(409, "الماكينة دي عليها توقف مفتوح بالفعل", "MACHINE_STOPPAGE_OPEN");
+      const [created] = await tx.insert(productionDowntimesTable).values({ jobCardId: id, machineId: card.machineId, batchId: card.batchId, workflowOrderId: card.workflowOrderId, reasonCode: body.reasonCode, minutes: 0, notes: body.notes?.trim() || null, startedAt: new Date(), recordedBy: req.user!.userId }).returning();
+      await audit(req, "job_card.stoppage.start", id, null, { stoppageId: created!.id, reasonCode: body.reasonCode }, tx);
+      return created!;
+    });
+    res.status(201).json({ data: row });
+  } catch (err) { next(err); }
+});
+
+router.post("/job-cards/:id/stoppage/end", requireAuth, async (req, res, next) => {
+  try {
+    const id = parseIdParam(req.params.id, res);
+    if (id === null) return;
+    const mode = await actorMode(req);
+    const row = await db.transaction(async (tx) => {
+      const { workerUserId } = await loadForAction(tx, id);
+      if (!canActOnCard({ ...mode, actorUserId: req.user!.userId }, workerUserId)) throw fail(403, "الكارت ده مش بتاعك", "FORBIDDEN");
+      const open = await openStoppageOf(tx, id);
+      if (!open || !open.startedAt) throw fail(409, "مفيش توقف مفتوح على الكارت ده", "NO_OPEN_STOPPAGE");
+      const now = new Date();
+      const minutes = stoppageMinutes(open.startedAt, now);
+      const [updated] = await tx.update(productionDowntimesTable).set({ endedAt: now, minutes }).where(eq(productionDowntimesTable.id, open.id)).returning();
+      await audit(req, "job_card.stoppage.end", id, { stoppageId: open.id, endedAt: null }, { stoppageId: open.id, minutes }, tx);
+      return updated!;
+    });
+    res.json({ data: row });
+  } catch (err) { next(err); }
+});
 
 router.patch("/job-cards/:id/start", requireAuth, async (req, res, next) => {
   try {
@@ -227,6 +288,8 @@ router.patch("/job-cards/:id/finish", requireAuth, async (req, res, next) => {
       const { card, workerUserId } = await loadForAction(tx, id);
       if (!canActOnCard({ ...mode, actorUserId: req.user!.userId }, workerUserId)) throw fail(403, "الكارت ده مش بتاعك", "FORBIDDEN");
       if (!canTransition(card.status as JobCardStatus, "done")) throw fail(409, "الكارت لازم يكون «شغّال» عشان يتنهّى", "JOB_CARD_STATE");
+      const blocked = openStoppageBlocksClose(!!(await openStoppageOf(tx, id)));
+      if (blocked) throw fail(409, blocked.message, blocked.code);
       const { confirmation } = await recordOperationConfirmation(
         tx, card.batchId,
         { operationNo: card.operationNo, machineId: card.machineId, shiftCode: card.shiftCode, goodQty: body.goodQty, scrapQty: body.scrapQty, reworkQty: body.reworkQty, notes: [`[${card.cardNumber}]`, body.notes?.trim()].filter(Boolean).join(" ") },
@@ -248,6 +311,8 @@ router.patch("/job-cards/:id/cancel", requireAuth, requirePermission(MANAGE), as
     const result = await db.transaction(async (tx) => {
       const { card } = await loadForAction(tx, id);
       if (!canTransition(card.status as JobCardStatus, "cancelled")) throw fail(409, "الكارت ده خلص أو اتلغى قبل كده", "JOB_CARD_STATE");
+      const blocked = openStoppageBlocksClose(!!(await openStoppageOf(tx, id)));
+      if (blocked) throw fail(409, blocked.message, blocked.code);
       const [updated] = await tx.update(productionJobCardsTable).set({ status: "cancelled", cancelReason: body.reason }).where(eq(productionJobCardsTable.id, id)).returning();
       await audit(req, "job_card.cancel", id, { status: card.status }, { status: "cancelled", reason: body.reason }, tx);
       return updated!;

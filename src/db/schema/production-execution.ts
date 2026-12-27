@@ -15,6 +15,8 @@ export const productionDowntimesTable = pgTable(
     batchId: integer("batch_id").references(() => productionBatchesTable.id),
     workflowOrderId: integer("workflow_order_id").references(() => productionWorkflowOrdersTable.id),
     machineId: integer("machine_id").references(() => foundationMachinesTable.id, { onDelete: "set null" }),
+    // T4-B (0137): كارت التشغيل اللي حصل عليه التوقف (FK في الهجرة؛ من غير .references هنا لتفادي دورة استيراد مع job-cards)
+    jobCardId: integer("job_card_id"),
     reasonCode: text("reason_code").notNull(),
     minutes: integer("minutes").notNull(),
     notes: text("notes"),

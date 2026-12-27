@@ -4,6 +4,7 @@ export interface JobCard {
   id: number; cardNumber: string; workflowOrderId: number; batchId: number; operationNo: number; operationName: string;
   machineId: number; workerId: number; shiftCode: string | null; plannedQty: string; goodQty: string; scrapQty: string; reworkQty: string;
   status: CardStatus; startedAt: string | null; endedAt: string | null; cancelReason: string | null;
+  stoppageMinutes: number; openStoppageId: number | null;
   workerName: string; workerCode: string; machineName: string; machineCode: string; batchNumber: string; orderNumber: string;
 }
 export interface MachineLite { id: number; code: string; name: string; workCenterId: number; status: string; calibrationDueDate: string | null; maintenanceDueDate: string | null }
@@ -61,6 +62,13 @@ export function elapsedMin(startedAt: string | null, endedAt: string | null): nu
   return ms >= 0 ? Math.round(ms / 60000) : null;
 }
 /** أزرار الكارت المتاحة (المشرف يقدر يلغي؛ العامل بحسابه يبدأ وينهي بس). */
-export function cardActions(status: CardStatus, canManage: boolean): { start: boolean; finish: boolean; cancel: boolean } {
-  return { start: status === "assigned", finish: status === "running", cancel: canManage && (status === "assigned" || status === "running") };
+export function cardActions(status: CardStatus, canManage: boolean, openStoppageId: number | null = null): { start: boolean; stop: boolean; resume: boolean; finish: boolean; cancel: boolean } {
+  const running = status === "running";
+  const stopped = running && (openStoppageId ?? null) !== null;
+  // الإنهاء والإلغاء ممنوعين طول ما فيه توقف مفتوح (السيرفر بيفرضها برضه)
+  return { start: status === "assigned", stop: running && !stopped, resume: stopped, finish: running && !stopped, cancel: canManage && (status === "assigned" || (running && !stopped)) };
+}
+/** وقت التشغيل الصافي = الفعلي − التوقف. */
+export function netMin(elapsed: number | null, stopMin: number): number | null {
+  return elapsed === null ? null : Math.max(0, elapsed - Math.max(0, stopMin));
 }

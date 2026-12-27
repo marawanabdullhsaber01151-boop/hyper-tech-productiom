@@ -63,3 +63,21 @@ export function elapsedMinutes(startedAt: Date | string | null, endedAt: Date | 
   const ms = new Date(endedAt).getTime() - new Date(startedAt).getTime();
   return ms >= 0 ? Math.round(ms / 60000) : null;
 }
+
+/**
+ * توقف الماكينة على الكارت (T4-B): الكارت لازم يكون «شغّال»، وماينفعش توقف مفتوح على الكارت أو الماكينة.
+ * وإنهاء/إلغاء الكارت ممنوع طول ما فيه توقف مفتوح عليه (لازم يتقفل بالاستئناف الأول عشان الدقايق تتحسب صح).
+ */
+export type StoppageGateCode = "JOB_CARD_STATE" | "STOPPAGE_ALREADY_OPEN";
+export function stoppageStartError(status: JobCardStatus, cardHasOpenStoppage: boolean): { code: StoppageGateCode; message: string } | null {
+  if (status !== "running") return { code: "JOB_CARD_STATE", message: "التوقف بيتسجّل على كارت «شغّال» بس" };
+  if (cardHasOpenStoppage) return { code: "STOPPAGE_ALREADY_OPEN", message: "فيه توقف مفتوح على الكارت ده — استأنف الأول" };
+  return null;
+}
+export function openStoppageBlocksClose(cardHasOpenStoppage: boolean): { code: "STOPPAGE_OPEN"; message: string } | null {
+  return cardHasOpenStoppage ? { code: "STOPPAGE_OPEN", message: "فيه توقف مفتوح على الكارت — استأنف الشغل الأول" } : null;
+}
+/** وقت التشغيل الصافي = الوقت الفعلي − دقايق التوقف (مايقلش عن صفر). */
+export function netRunMinutes(elapsed: number | null, stoppageMinutes: number): number | null {
+  return elapsed === null ? null : Math.max(0, elapsed - Math.max(0, stoppageMinutes));
+}

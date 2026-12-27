@@ -1,7 +1,7 @@
 // lesson:L29
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { canActOnCard, canTransition, elapsedMinutes, finishQtyError, startGateError } from "./lib/jobCardsCore";
+import { canActOnCard, canTransition, elapsedMinutes, finishQtyError, netRunMinutes, openStoppageBlocksClose, startGateError, stoppageStartError } from "./lib/jobCardsCore";
 import { parseRoutingOps } from "./lib/jobCardsRouting";
 
 const m = { active: true, status: "available", calibrationDueDate: null as string | null, maintenanceDueDate: null as string | null };
@@ -57,5 +57,24 @@ describe("jobCardsCore — كروت التشغيل (L29)", () => {
     expect(sql).toContain("production_job_cards_one_running_worker");
     expect(sql).toContain('"status" <> \'running\' OR ("started_at" IS NOT NULL AND "tools_checked")');
     expect(readFileSync("src/lib/actionRegistry.ts", "utf8")).toContain('key: "jobCards.own"');
+  });
+  it("توقف الماكينة على الكارت (T4-B): شغّال بس، مفيش توقفين، والإنهاء/الإلغاء ممنوعين وفيه توقف مفتوح", () => {
+    expect(stoppageStartError("running", false)).toBeNull();
+    expect(stoppageStartError("assigned", false)?.code).toBe("JOB_CARD_STATE");
+    expect(stoppageStartError("done", false)?.code).toBe("JOB_CARD_STATE");
+    expect(stoppageStartError("running", true)?.code).toBe("STOPPAGE_ALREADY_OPEN");
+    expect(openStoppageBlocksClose(true)?.code).toBe("STOPPAGE_OPEN");
+    expect(openStoppageBlocksClose(false)).toBeNull();
+    expect(netRunMinutes(90, 25)).toBe(65);
+    expect(netRunMinutes(10, 25)).toBe(0);
+    expect(netRunMinutes(null, 5)).toBeNull();
+  });
+  it("حراسة كود التوقف: الربط بالكارت، فحص الماكينة، وبوابة الإنهاء والإلغاء", () => {
+    const route = readFileSync("src/routes/job-cards.ts", "utf8");
+    expect(route).toContain("/job-cards/:id/stoppage");
+    expect(route).toContain("stoppageStartError(card.status as JobCardStatus, !!(await openStoppageOf(tx, id)))");
+    expect(route).toContain("MACHINE_STOPPAGE_OPEN");
+    expect(route.match(/openStoppageBlocksClose\(!!\(await openStoppageOf\(tx, id\)\)\)/g)?.length).toBe(2);
+    expect(readFileSync("migrations/0137_job_card_stoppages.sql", "utf8")).toContain('REFERENCES "production_job_cards"("id")');
   });
 });

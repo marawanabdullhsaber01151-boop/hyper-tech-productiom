@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignError, assignPayload, cardActions, elapsedMin, finishError, finishPayload, machineIssue } from "./jobCardsCore";
+import { assignError, assignPayload, cardActions, elapsedMin, finishError, finishPayload, machineIssue, netMin } from "./jobCardsCore";
 
 const form = { batchId: "3", operationNo: "20", operationName: "", machineId: "5", workerId: "7", shiftCode: "", plannedQty: "100" };
 describe("jobCardsCore (web)", () => {
@@ -36,8 +36,14 @@ describe("jobCardsCore (web)", () => {
     expect(elapsedMin("2026-12-26T08:00:00Z", "2026-12-26T09:30:00Z")).toBe(90);
     expect(elapsedMin(null, "2026-12-26T09:30:00Z")).toBeNull();
     expect(elapsedMin("2026-12-26T10:00:00Z", "2026-12-26T09:00:00Z")).toBeNull();
-    expect(cardActions("assigned", false)).toEqual({ start: true, finish: false, cancel: false });
-    expect(cardActions("running", true)).toEqual({ start: false, finish: true, cancel: true });
-    expect(cardActions("done", true)).toEqual({ start: false, finish: false, cancel: false });
+    expect(cardActions("assigned", false)).toEqual({ start: true, stop: false, resume: false, finish: false, cancel: false });
+    expect(cardActions("running", true)).toEqual({ start: false, stop: true, resume: false, finish: true, cancel: true });
+    expect(cardActions("done", true)).toEqual({ start: false, stop: false, resume: false, finish: false, cancel: false });
+  });
+  it("توقف مفتوح: استئناف بس، من غير إنهاء ولا إلغاء. والصافي", () => {
+    expect(cardActions("running", true, 9)).toEqual({ start: false, stop: false, resume: true, finish: false, cancel: false });
+    expect(netMin(90, 20)).toBe(70);
+    expect(netMin(10, 20)).toBe(0);
+    expect(netMin(null, 5)).toBeNull();
   });
 });

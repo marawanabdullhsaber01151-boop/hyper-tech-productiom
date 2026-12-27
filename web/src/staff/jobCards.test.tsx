@@ -4,7 +4,7 @@ import { ToastProvider } from "../design/components";
 import { JobCards } from "./JobCards";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const CARD = { id: 5, cardNumber: "JC-000005", workflowOrderId: 3, batchId: 11, operationNo: 20, operationName: "ترميل", machineId: 2, workerId: 7, shiftCode: null, plannedQty: "100.000", goodQty: "0.000", scrapQty: "0.000", reworkQty: "0.000", status: "assigned", startedAt: null, endedAt: null, cancelReason: null, workerName: "أحمد", workerCode: "W1", machineName: "مكبس", machineCode: "M2", batchNumber: "B-11", orderNumber: "PO-3" };
+const CARD = { id: 5, cardNumber: "JC-000005", workflowOrderId: 3, batchId: 11, operationNo: 20, operationName: "ترميل", machineId: 2, workerId: 7, shiftCode: null, plannedQty: "100.000", goodQty: "0.000", scrapQty: "0.000", reworkQty: "0.000", status: "assigned", stoppageMinutes: 0, openStoppageId: null, startedAt: null, endedAt: null, cancelReason: null, workerName: "أحمد", workerCode: "W1", machineName: "مكبس", machineCode: "M2", batchNumber: "B-11", orderNumber: "PO-3" };
 let cards: unknown[] = [CARD];
 let canManage = true;
 let calls: Array<{ key: string; body: unknown }> = [];
@@ -55,6 +55,29 @@ describe("تبويب كروت التشغيل", () => {
     await waitFor(() => expect(save.disabled).toBe(false));
     fireEvent.click(save);
     await waitFor(() => expect(calls.some((c) => c.key === "PATCH /job-cards/5/finish" && JSON.stringify(c.body) === JSON.stringify({ goodQty: "90", scrapQty: "2", reworkQty: "0", scrapReasonCode: "flash" }))).toBe(true));
+  });
+
+  it("توقف الماكينة: السبب إجباري، والكارت المتوقف فيه استئناف بس (من غير إنهاء)", async () => {
+    cards = [{ ...CARD, status: "running", startedAt: "2026-12-26T08:00:00Z" }];
+    login(); stub(); mount();
+    fireEvent.click(await screen.findByRole("button", { name: "توقف" }));
+    const dlg = await screen.findByRole("dialog");
+    const go = within(dlg).getByRole("button", { name: "توقف" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.change(within(dlg).getByLabelText("سبب التوقف"), { target: { value: "mechanical_failure" } });
+    await waitFor(() => expect(go.disabled).toBe(false));
+    fireEvent.click(go);
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /job-cards/5/stoppage" && (c.body as { reasonCode: string }).reasonCode === "mechanical_failure")).toBe(true));
+  });
+
+  it("كارت متوقف: زرار استئناف بيبعت end ومفيش إنهاء ولا إلغاء", async () => {
+    cards = [{ ...CARD, status: "running", startedAt: "2026-12-26T08:00:00Z", openStoppageId: 9 }];
+    login(); stub(); mount();
+    await screen.findByText("JC-000005");
+    expect(screen.queryByRole("button", { name: "إنهاء" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "إلغاء" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "استئناف" }));
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /job-cards/5/stoppage/end")).toBe(true));
   });
 
   it("العامل بحسابه: مفيش زرار توزيع ولا إلغاء", async () => {
