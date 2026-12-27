@@ -4,7 +4,7 @@ export interface JobCard {
   id: number; cardNumber: string; workflowOrderId: number; batchId: number; operationNo: number; operationName: string;
   machineId: number; workerId: number; shiftCode: string | null; plannedQty: string; goodQty: string; scrapQty: string; reworkQty: string;
   status: CardStatus; startedAt: string | null; endedAt: string | null; cancelReason: string | null;
-  stoppageMinutes: number; openStoppageId: number | null;
+  stoppageMinutes: number; openStoppageId: number | null; handedQty: string; shiftClosureId: number | null;
   workerName: string; workerCode: string; machineName: string; machineCode: string; batchNumber: string; orderNumber: string;
 }
 export interface MachineLite { id: number; code: string; name: string; workCenterId: number; status: string; calibrationDueDate: string | null; maintenanceDueDate: string | null }
@@ -73,13 +73,32 @@ export function netMin(elapsed: number | null, stopMin: number): number | null {
   return elapsed === null ? null : Math.max(0, elapsed - Math.max(0, stopMin));
 }
 
-export interface MyCards { active: JobCard[]; next: JobCard[]; recent: JobCard[] }
-/** صفحة «شغلي»: الشغّال الأول، بعدين المتوزّع بالأقدم (id أصغر)، وآخر 5 خلصوا. الملغي مش بيظهر للعامل. */
+export interface MyCards { active: JobCard[]; next: JobCard[]; handover: JobCard[]; recent: JobCard[] }
+/** صفحة «شغلي»: الشغّال الأول، المتوزّع بالأقدم، «محتاج تسليم» (خلص وفيه سليم ما اتسلّمش)، وآخر 5 اتسلّموا. الملغي مش بيظهر. */
 export function splitMyCards(cards: readonly JobCard[]): MyCards {
   const byIdAsc = (a: JobCard, b: JobCard) => a.id - b.id;
+  const done = cards.filter((c) => c.status === "done");
   return {
     active: cards.filter((c) => c.status === "running").sort(byIdAsc),
     next: cards.filter((c) => c.status === "assigned").sort(byIdAsc),
-    recent: cards.filter((c) => c.status === "done").sort((a, b) => b.id - a.id).slice(0, 5),
+    handover: done.filter(canHandover).sort(byIdAsc),
+    recent: done.filter((c) => !canHandover(c)).sort((a, b) => b.id - a.id).slice(0, 5),
   };
 }
+
+type HandCard = Pick<JobCard, "goodQty" | "handedQty">;
+const milli = (v: string) => Math.round(Number(v) * 1000);
+/** المتبقي للتسليم (milli): السليم − اللي اتسلّم. */
+export const handoverRemainingMilli = (c: HandCard): number => Math.max(0, milli(c.goodQty) - milli(c.handedQty));
+export const handoverRemaining = (c: HandCard): string => (handoverRemainingMilli(c) / 1000).toFixed(3);
+/** التسليم متاح: الكارت خلص، وردية ما اتقفلتش، وفيه سليم متبقي. */
+export const canHandover = (c: HandCard & Pick<JobCard, "status" | "shiftClosureId">): boolean => c.status === "done" && c.shiftClosureId === null && handoverRemainingMilli(c) > 0;
+
+export type HandoverFormError = "warehouse" | "qty" | "exceeds" | null;
+export function handoverFormError(f: { warehouseId: string; qty: string }, remainingMilli: number): HandoverFormError {
+  if (!f.warehouseId) return "warehouse";
+  if (!QTY_RE.test(f.qty.trim()) || milli(f.qty) <= 0) return "qty";
+  if (milli(f.qty) > remainingMilli) return "exceeds";
+  return null;
+}
+export const handoverPayload = (f: { warehouseId: string; qty: string; notes: string }) => ({ warehouseId: Number(f.warehouseId), qty: f.qty.trim(), ...(f.notes.trim() ? { notes: f.notes.trim() } : {}) });

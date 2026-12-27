@@ -425,6 +425,21 @@
         "workerLinked: !!w",
         "!canManage || q.mine"
       ]
+    },
+    {
+      "id": "L31",
+      "title": "إقفال الوردية: تسليم السليم لمخزن سجل عهدة من غير حركة مخزون",
+      "rule": "ناتج الكارت بيتسلّم لمخزن (تحت التشغيل/تام) كسجل عهدة بكمية ≤ السليم، تحت قفل صف الكارت؛ الإضافة للمخزون بتحصل مرة واحدة عند تأكيد تسليم الأمر (ممنوع العدّ المزدوج)؛ الإقفال تحت قفل الكروت وبوابة واحدة (مفيش شغّال، فيه منتهي، كل السليم اتسلّم)؛ مفيش حذف: الإلغاء بسبب وقبل الإقفال بس.",
+      "test": "src/shiftClosure.regression.test.ts",
+      "ref": "ADR 0089; ISA-95 Part 2 (production performance/material movement); ISO 9001:2015 8.5.2 & 8.5.4 (identification, preservation); PostgreSQL docs: explicit locking (SELECT FOR UPDATE)",
+      "severity": "high",
+      "date": "2026-12-27",
+      "guards": [
+        "handoverError({ status: card.status, shiftClosureId: card.shiftClosureId",
+        "closureGate({ running, cards })",
+        "is not distinct from",
+        "production_output_handovers_void_check"
+      ]
     }
   ]
 }

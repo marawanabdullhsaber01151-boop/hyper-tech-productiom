@@ -10,7 +10,8 @@ import { formatNumber } from "../lib/format";
 import { useExecutableOrders } from "./ProductionExecution";
 import { ScrapReasonSelect, useScrapReasons } from "./ScrapReasons";
 import { DOWNTIME_REASONS } from "./executionCore";
-import { CARD_TONE, assignError, assignPayload, cardActions, elapsedMin, finishError, finishPayload, machineIssue, netMin, type AssignForm, type JobCard, type MachineLite, type OpLite, type WorkerLite } from "./jobCardsCore";
+import { HandoverDialog } from "./Handover";
+import { CARD_TONE, assignError, canHandover, assignPayload, cardActions, elapsedMin, finishError, finishPayload, machineIssue, netMin, type AssignForm, type JobCard, type MachineLite, type OpLite, type WorkerLite } from "./jobCardsCore";
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 const fmt = (s: string) => formatNumber(Number(s));
@@ -26,7 +27,7 @@ export function JobCards() {
   const meta = useQuery((signal) => api.get<{ canManage: boolean; canOwn: boolean }>("/job-cards/me", { signal }).catch(() => ({ canManage: false, canOwn: false })), []);
   const rows = Array.isArray(q.data) ? q.data : [];
   const canManage = meta.data?.canManage ?? false;
-  const [dlg, setDlg] = useState<null | { kind: "assign" } | { kind: "workers" } | { kind: "start" | "finish" | "cancel" | "stop"; card: JobCard }>(null);
+  const [dlg, setDlg] = useState<null | { kind: "assign" } | { kind: "workers" } | { kind: "start" | "finish" | "cancel" | "stop" | "handover"; card: JobCard }>(null);
   const done = async () => { setDlg(null); await q.refetch(); };
   const act = useAct();
   const resume = async (c: JobCard) => {
@@ -40,6 +41,7 @@ export function JobCards() {
     { key: "machine", header: t("prd.jc.col.machine"), cell: (c) => `${c.machineCode} ${c.machineName}`, mobile: "hide" },
     { key: "worker", header: t("prd.jc.col.worker"), cell: (c) => c.workerName },
     { key: "qty", header: t("prd.jc.col.qty"), cell: (c) => (c.status === "done" ? `${fmt(c.goodQty)} / ${fmt(c.plannedQty)}` : fmt(c.plannedQty)), numeric: true },
+    { key: "handed", header: t("prd.jc.col.handed"), cell: (c) => (c.status === "done" ? <>{t("prd.jc.handedOf", { handed: fmt(c.handedQty), good: fmt(c.goodQty) })}{c.shiftClosureId !== null ? <> · {t("prd.jc.closedShift")}</> : null}</> : ""), mobile: "hide" },
     { key: "time", header: t("prd.jc.col.time"), cell: (c) => {
       const m = elapsedMin(c.startedAt, c.endedAt);
       if (m === null) return c.openStoppageId ? t("prd.jc.stoppedNow") : "";
@@ -58,6 +60,7 @@ export function JobCards() {
             {a.resume ? <Button size="sm" onClick={() => void resume(c)}>{t("prd.jc.resume")}</Button> : null}
             {a.finish ? <Button size="sm" onClick={() => setDlg({ kind: "finish", card: c })}>{t("prd.jc.finish")}</Button> : null}
             {a.cancel ? <Button size="sm" variant="secondary" onClick={() => setDlg({ kind: "cancel", card: c })}>{t("prd.jc.cancel")}</Button> : null}
+            {canHandover(c) ? <Button size="sm" onClick={() => setDlg({ kind: "handover", card: c })}>{t("prd.jc.handover")}</Button> : null}
           </div>
         );
       },
@@ -76,6 +79,7 @@ export function JobCards() {
       <DataTable columns={columns} rows={rows} rowKey={(c) => c.id} caption={t("prd.jc.caption")} loading={q.loading} empty={<EmptyState title={t("prd.jc.empty")} compact />} />
       {dlg?.kind === "assign" ? <AssignDialog orders={orders} defaultOrder={orderId} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "workers" ? <WorkersDialog onClose={() => setDlg(null)} /> : null}
+      {dlg?.kind === "handover" ? <HandoverDialog card={dlg.card} canVoid={canManage} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "start" ? <StartDialog card={dlg.card} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "finish" ? <FinishDialog card={dlg.card} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "stop" ? <StopDialog card={dlg.card} onClose={() => setDlg(null)} onDone={done} /> : null}

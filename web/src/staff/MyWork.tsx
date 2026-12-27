@@ -7,11 +7,12 @@ import { t, type CopyKey } from "../copy";
 import { Button, EmptyState, InlineAlert, Spinner, StatusPill } from "../design/components";
 import { formatDateTime, formatNumber } from "../lib/format";
 import { FinishDialog, StartDialog, StopDialog } from "./JobCards";
-import { CARD_TONE, cardActions, splitMyCards, type JobCard } from "./jobCardsCore";
+import { HandoverDialog } from "./Handover";
+import { CARD_TONE, canHandover, cardActions, splitMyCards, type JobCard } from "./jobCardsCore";
 import { JOB_CARD_SCRAP_REASONS_URL } from "./ScrapReasons";
 import "./Production.css";
 
-type Dlg = null | { kind: "start" | "finish" | "stop"; card: JobCard };
+type Dlg = null | { kind: "start" | "finish" | "stop" | "handover"; card: JobCard };
 
 /** صفحة العامل المبسّطة (موبايل أولًا): كروته بس، أزرار كبيرة، من غير جداول. */
 export function MyWork() {
@@ -25,7 +26,7 @@ export function MyWork() {
     const ok = await act.run(async () => { await api.post<unknown>(`/job-cards/${c.id}/stoppage/end`, {}); return true; }, t("prd.jc.resumed"));
     if (ok) await q.refetch();
   };
-  const total = cards.active.length + cards.next.length + cards.recent.length;
+  const total = cards.active.length + cards.next.length + cards.handover.length + cards.recent.length;
 
   const card = (c: JobCard) => {
     const a = cardActions(c.status, false, c.openStoppageId);
@@ -48,6 +49,7 @@ export function MyWork() {
           {a.stop ? <Button variant="secondary" onClick={() => setDlg({ kind: "stop", card: c })}>{t("prd.jc.stop")}</Button> : null}
           {a.resume ? <Button onClick={() => void resume(c)}>{t("prd.jc.resume")}</Button> : null}
           {a.finish ? <Button onClick={() => setDlg({ kind: "finish", card: c })}>{t("prd.jc.finish")}</Button> : null}
+          {canHandover(c) ? <Button onClick={() => setDlg({ kind: "handover", card: c })}>{t("prd.jc.handover")}</Button> : null}
         </div>
       </article>
     );
@@ -65,9 +67,11 @@ export function MyWork() {
       {!q.loading && total === 0 && (!me.data || me.data.workerLinked) ? <EmptyState title={t("prd.my.empty")} compact /> : null}
       {section("prd.my.active", cards.active)}
       {section("prd.my.next", cards.next)}
+      {section("prd.my.handover", cards.handover)}
       {section("prd.my.recent", cards.recent)}
       {dlg?.kind === "start" ? <StartDialog card={dlg.card} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "finish" ? <FinishDialog card={dlg.card} reasonsUrl={JOB_CARD_SCRAP_REASONS_URL} onClose={() => setDlg(null)} onDone={done} /> : null}
+      {dlg?.kind === "handover" ? <HandoverDialog card={dlg.card} canVoid={false} onClose={() => setDlg(null)} onDone={done} /> : null}
       {dlg?.kind === "stop" ? <StopDialog card={dlg.card} onClose={() => setDlg(null)} onDone={done} /> : null}
     </div>
   );

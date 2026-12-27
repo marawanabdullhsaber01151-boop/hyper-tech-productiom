@@ -19,11 +19,14 @@ export const REQUEST_CANCEL_ROLES = ["chairman", "production_manager", "supervis
 export const QUALITY_VIEW_ROLES = ["chairman", "production_manager", "production_controller", "supervisor", "production_quality_controller"] as const;
 export const NCR_CLOSE_ROLES = ["chairman", "production_manager", "production_quality_controller"] as const;
 
+/** إقفال الوردية (shiftClosure.manage): المشرف ومدير الإنتاج ومتحكمه ورئيس المجلس. */
+export const SHIFT_CLOSURE_ROLES = ["chairman", "production_manager", "production_controller", "supervisor"] as const;
+
 export const PRODUCTION_PAGE_ROLES = [...new Set<string>([...REQUEST_VIEW_ROLES, ...QUALITY_VIEW_ROLES, ...ORDER_VIEW_ROLES, ...QUALITY_DECIDE_ROLES, ...OEE_READ_ROLES])];
 
 const has = (list: readonly string[], role: string) => list.includes(role);
 
-export type ProductionTab = "requests" | "orders" | "wip" | "wipItems" | "inspect" | "execution" | "jobCards" | "quality" | "trace" | "oee";
+export type ProductionTab = "requests" | "orders" | "wip" | "wipItems" | "inspect" | "execution" | "jobCards" | "shiftClosure" | "quality" | "trace" | "oee";
 
 /** التبويبات اللي الدور يشوفها: كل دور ما يشوفش غير اللي السيرفر هيسمحله بيه. */
 export function availableTabs(role: string): ProductionTab[] {
@@ -31,7 +34,7 @@ export function availableTabs(role: string): ProductionTab[] {
   if (has(REQUEST_VIEW_ROLES, role)) out.push("requests");
   if (has(ORDER_VIEW_ROLES, role)) out.push("orders", "wip", "wipItems");
   if (has(QUALITY_DECIDE_ROLES, role) && has(ORDER_VIEW_ROLES, role)) out.push("inspect");
-  if (has(QUALITY_VIEW_ROLES, role)) out.push("execution", "jobCards", "quality", "trace");
+  if (has(QUALITY_VIEW_ROLES, role)) out.push("execution", "jobCards", ...(has(SHIFT_CLOSURE_ROLES, role) ? (["shiftClosure"] as const) : []), "quality", "trace");
   if (has(OEE_READ_ROLES, role)) out.push("oee");
   return out;
 }

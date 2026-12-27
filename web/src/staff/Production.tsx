@@ -5,6 +5,7 @@ import { t } from "../copy";
 import { InlineAlert, Tabs } from "../design/components";
 import { ProductionExecution } from "./ProductionExecution";
 import { JobCards } from "./JobCards";
+import { ShiftClosure } from "./ShiftClosure";
 import { ProductionInspect } from "./ProductionInspect";
 import { ProductionOee } from "./ProductionOee";
 import { ProductionOrders } from "./ProductionOrders";
@@ -33,6 +34,7 @@ export function Production() {
     inspect: { label: t("prd.tab.inspect"), panel: <ProductionInspect /> },
     execution: { label: t("prd.tab.execution"), panel: <ProductionExecution /> },
     jobCards: { label: t("prd.tab.jobCards"), panel: <JobCards /> },
+    shiftClosure: { label: t("prd.tab.shiftClosure"), panel: <ShiftClosure /> },
     quality: { label: t("prd.tab.quality"), panel: <ProductionQuality /> },
     trace: { label: t("prd.tab.trace"), panel: <ProductionTrace /> },
     oee: { label: t("prd.tab.oee"), panel: <ProductionOee /> },

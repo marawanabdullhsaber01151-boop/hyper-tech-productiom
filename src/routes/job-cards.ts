@@ -14,7 +14,11 @@ import {
   productionBatchesTable,
   productionDowntimesTable,
   productionJobCardsTable,
+  productionOutputHandoversTable,
   productionScrapReasonsTable,
+  warehousesTable,
+  handoverSchema,
+  voidHandoverSchema,
   productionWorkflowOrdersTable,
   startJobCardSchema,
   updateFactoryWorkerSchema,
@@ -26,6 +30,7 @@ import { nextPhase0Number } from "../lib/phase0";
 import { todayCairo } from "../lib/operationsCapacityCore";
 import { hasPermission } from "../lib/permissionProbe";
 import { recordOperationConfirmation } from "../lib/operationConfirm";
+import { handoverError, handoverWarehouseError, milliToStr, parseMilli } from "../lib/shiftClosureCore";
 import { canActOnCard, canTransition, finishQtyError, openStoppageBlocksClose, startGateError, stoppageStartError, type JobCardStatus } from "../lib/jobCardsCore";
 import { isStoppageReason, stoppageMinutes } from "../domain/oee";
 import { parseRoutingOps } from "../lib/jobCardsRouting";
@@ -159,8 +164,16 @@ router.get("/job-cards", requireAuth, async (req, res, next) => {
           .where(and(isNotNull(productionDowntimesTable.jobCardId), inArray(productionDowntimesTable.jobCardId, ids)))
           .groupBy(productionDowntimesTable.jobCardId)
       : [];
+    const handed = ids.length
+      ? await db
+          .select({ jobCardId: productionOutputHandoversTable.jobCardId, qty: sql<string>`coalesce(sum(${productionOutputHandoversTable.qty}), 0)::text` })
+          .from(productionOutputHandoversTable)
+          .where(and(inArray(productionOutputHandoversTable.jobCardId, ids), isNull(productionOutputHandoversTable.voidedAt)))
+          .groupBy(productionOutputHandoversTable.jobCardId)
+      : [];
+    const handedBy = new Map(handed.map((x) => [x.jobCardId, x.qty]));
     const stopBy = new Map(stops.map((x) => [x.jobCardId, x]));
-    res.json({ data: rows.map((r) => ({ ...r.card, stoppageMinutes: stopBy.get(r.card.id)?.minutes ?? 0, openStoppageId: stopBy.get(r.card.id)?.openId ?? null, workerName: r.workerName, workerCode: r.workerCode, machineName: r.machineName, machineCode: r.machineCode, batchNumber: r.batchNumber, orderNumber: r.orderNumber })) });
+    res.json({ data: rows.map((r) => ({ ...r.card, handedQty: handedBy.get(r.card.id) ?? "0.000", stoppageMinutes: stopBy.get(r.card.id)?.minutes ?? 0, openStoppageId: stopBy.get(r.card.id)?.openId ?? null, workerName: r.workerName, workerCode: r.workerCode, machineName: r.machineName, machineCode: r.machineCode, batchNumber: r.batchNumber, orderNumber: r.orderNumber })) });
   } catch (err) { next(err); }
 });
 
@@ -329,6 +342,73 @@ router.patch("/job-cards/:id/cancel", requireAuth, requirePermission(MANAGE), as
       return updated!;
     });
     res.json({ data: result });
+  } catch (err) { next(err); }
+});
+
+// ───────── تسليم ناتج الكارت لمخزن (ADR 0089) ─────────
+router.get("/job-cards/handover-warehouses", requireAuth, async (req, res, next) => {
+  try {
+    await actorMode(req);
+    res.json({ data: await db.select({ id: warehousesTable.id, name: warehousesTable.name, kind: warehousesTable.kind }).from(warehousesTable).where(and(eq(warehousesTable.active, true), inArray(warehousesTable.kind, ["wip", "finished"]))).orderBy(asc(warehousesTable.kind), asc(warehousesTable.name)) });
+  } catch (err) { next(err); }
+});
+
+const activeHandedMilli = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], cardId: number) => {
+  const [r] = await tx.select({ n: sql<string>`coalesce(sum(${productionOutputHandoversTable.qty}), 0)::text` }).from(productionOutputHandoversTable).where(and(eq(productionOutputHandoversTable.jobCardId, cardId), isNull(productionOutputHandoversTable.voidedAt)));
+  return parseMilli(r?.n ?? "0") ?? 0;
+};
+
+router.get("/job-cards/:id/handovers", requireAuth, async (req, res, next) => {
+  try {
+    const id = parseIdParam(req.params.id, res);
+    if (id === null) return;
+    const mode = await actorMode(req);
+    const [row] = await db.select({ workerUserId: factoryWorkersTable.userId }).from(productionJobCardsTable).innerJoin(factoryWorkersTable, eq(factoryWorkersTable.id, productionJobCardsTable.workerId)).where(eq(productionJobCardsTable.id, id)).limit(1);
+    if (!row) throw fail(404, "الكارت غير موجود");
+    if (!canActOnCard({ ...mode, actorUserId: req.user!.userId }, row.workerUserId)) throw fail(403, "الكارت ده مش بتاعك", "FORBIDDEN");
+    res.json({ data: await db.select({ h: productionOutputHandoversTable, warehouseName: warehousesTable.name }).from(productionOutputHandoversTable).innerJoin(warehousesTable, eq(warehousesTable.id, productionOutputHandoversTable.warehouseId)).where(eq(productionOutputHandoversTable.jobCardId, id)).orderBy(desc(productionOutputHandoversTable.id)).then((r) => r.map((x) => ({ ...x.h, warehouseName: x.warehouseName }))) });
+  } catch (err) { next(err); }
+});
+
+router.post("/job-cards/:id/handover", requireAuth, async (req, res, next) => {
+  try {
+    const id = parseIdParam(req.params.id, res);
+    if (id === null) return;
+    const body = handoverSchema.parse(req.body);
+    const mode = await actorMode(req);
+    const row = await db.transaction(async (tx) => {
+      const { card, workerUserId } = await loadForAction(tx, id);
+      if (!canActOnCard({ ...mode, actorUserId: req.user!.userId }, workerUserId)) throw fail(403, "الكارت ده مش بتاعك", "FORBIDDEN");
+      const handedMilli = await activeHandedMilli(tx, id);
+      const e1 = handoverError({ status: card.status, shiftClosureId: card.shiftClosureId, goodQty: card.goodQty, handedMilli, qty: body.qty });
+      if (e1) throw fail(e1.code === "CARD_NOT_DONE" || e1.code === "CARD_CLOSED" ? 409 : 422, e1.message, e1.code);
+      const [wh] = await tx.select({ active: warehousesTable.active, kind: warehousesTable.kind }).from(warehousesTable).where(eq(warehousesTable.id, body.warehouseId)).limit(1);
+      const e2 = handoverWarehouseError(wh);
+      if (e2) throw fail(e2.code === "WAREHOUSE_NOT_FOUND" ? 404 : 422, e2.message, e2.code);
+      const [ins] = await tx.insert(productionOutputHandoversTable).values({ jobCardId: id, warehouseId: body.warehouseId, qty: milliToStr(parseMilli(body.qty)!), notes: body.notes?.trim() || null, handedBy: req.user!.userId }).returning();
+      await audit(req, "job_card.handover", id, { handedQty: milliToStr(handedMilli) }, { handoverId: ins!.id, warehouseId: body.warehouseId, qty: ins!.qty }, tx);
+      return ins!;
+    });
+    res.status(201).json({ data: row });
+  } catch (err) { next(err); }
+});
+
+router.patch("/job-cards/handovers/:hid/void", requireAuth, requirePermission("shiftClosure.manage"), async (req, res, next) => {
+  try {
+    const hid = parseIdParam(req.params.hid, res);
+    if (hid === null) return;
+    const body = voidHandoverSchema.parse(req.body);
+    const out = await db.transaction(async (tx) => {
+      const [h] = await tx.select().from(productionOutputHandoversTable).where(eq(productionOutputHandoversTable.id, hid)).limit(1).for("update");
+      if (!h) throw fail(404, "التسليم غير موجود");
+      const { card } = await loadForAction(tx, h.jobCardId);
+      if (h.voidedAt) throw fail(409, "التسليم ده اتلغى قبل كده", "HANDOVER_VOIDED");
+      if (card.shiftClosureId !== null) throw fail(409, "وردية الكارت ده اتقفلت — التسليم اتقفل معاها", "CARD_CLOSED");
+      const [u] = await tx.update(productionOutputHandoversTable).set({ voidedAt: new Date(), voidedBy: req.user!.userId, voidReason: body.reason }).where(eq(productionOutputHandoversTable.id, hid)).returning();
+      await audit(req, "job_card.handover_void", card.id, { handoverId: hid, qty: h.qty }, { reason: body.reason }, tx);
+      return u!;
+    });
+    res.json({ data: out });
   } catch (err) { next(err); }
 });
 

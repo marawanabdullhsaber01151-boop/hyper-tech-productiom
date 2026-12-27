@@ -21,7 +21,7 @@ describe("إجراءات طلب الإنتاج حسب الدور والحالة"
     expect(availableTabs("storekeeper")).toEqual(["requests", "orders", "wip", "wipItems"]);
     expect(availableTabs("production_quality_controller")).toEqual(["orders", "wip", "wipItems", "inspect", "execution", "jobCards", "quality", "trace", "oee"]);
     expect(availableTabs("raw_material_quality_controller")).toEqual(["orders", "wip", "wipItems"]);
-    expect(availableTabs("supervisor")).toEqual(["requests", "orders", "wip", "wipItems", "execution", "jobCards", "quality", "trace", "oee"]);
+    expect(availableTabs("supervisor")).toEqual(["requests", "orders", "wip", "wipItems", "execution", "jobCards", "shiftClosure", "quality", "trace", "oee"]);
     expect(availableTabs("sales_manager")).toEqual(["orders", "wip", "wipItems"]);
     expect(availableTabs("online_seller")).toEqual([]);
     expect(canCloseNcr("supervisor")).toBe(false);
