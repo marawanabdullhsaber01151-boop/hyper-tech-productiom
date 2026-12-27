@@ -29,6 +29,7 @@ export const USER_ROLES = [
   "production_quality_controller", // مراقب جودة دورة الإنتاج
   "raw_material_quality_controller", // مراقب جودة الخامات قبل دخول المخزن
   "quality_engineer", // مهندس الجودة
+  "production_operator", // عامل إنتاج — بحساب دخول يشوف كروته بس ويسجّل شغله (ADR 0088)
 ] as const;
 
 export type UserRole = (typeof USER_ROLES)[number];

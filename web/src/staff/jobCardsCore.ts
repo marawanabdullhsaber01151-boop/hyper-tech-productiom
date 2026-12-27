@@ -72,3 +72,14 @@ export function cardActions(status: CardStatus, canManage: boolean, openStoppage
 export function netMin(elapsed: number | null, stopMin: number): number | null {
   return elapsed === null ? null : Math.max(0, elapsed - Math.max(0, stopMin));
 }
+
+export interface MyCards { active: JobCard[]; next: JobCard[]; recent: JobCard[] }
+/** صفحة «شغلي»: الشغّال الأول، بعدين المتوزّع بالأقدم (id أصغر)، وآخر 5 خلصوا. الملغي مش بيظهر للعامل. */
+export function splitMyCards(cards: readonly JobCard[]): MyCards {
+  const byIdAsc = (a: JobCard, b: JobCard) => a.id - b.id;
+  return {
+    active: cards.filter((c) => c.status === "running").sort(byIdAsc),
+    next: cards.filter((c) => c.status === "assigned").sort(byIdAsc),
+    recent: cards.filter((c) => c.status === "done").sort((a, b) => b.id - a.id).slice(0, 5),
+  };
+}

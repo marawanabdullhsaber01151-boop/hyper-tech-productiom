@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignError, assignPayload, cardActions, elapsedMin, finishError, finishPayload, machineIssue, netMin } from "./jobCardsCore";
+import { assignError, assignPayload, cardActions, elapsedMin, finishError, finishPayload, machineIssue, netMin, splitMyCards } from "./jobCardsCore";
 
 const form = { batchId: "3", operationNo: "20", operationName: "", machineId: "5", workerId: "7", shiftCode: "", plannedQty: "100" };
 describe("jobCardsCore (web)", () => {
@@ -45,5 +45,12 @@ describe("jobCardsCore (web)", () => {
     expect(netMin(90, 20)).toBe(70);
     expect(netMin(10, 20)).toBe(0);
     expect(netMin(null, 5)).toBeNull();
+  });
+  it("splitMyCards: الشغّال الأول، المتوزّع بالأقدم، آخر 5 خلصوا، والملغي مخفي", () => {
+    const c = (id: number, status: "assigned" | "running" | "done" | "cancelled") => ({ id, status }) as never;
+    const r = splitMyCards([c(9, "assigned"), c(3, "assigned"), c(5, "running"), c(1, "done"), c(2, "done"), c(4, "done"), c(6, "done"), c(7, "done"), c(8, "done"), c(10, "cancelled")]);
+    expect(r.active.map((x) => x.id)).toEqual([5]);
+    expect(r.next.map((x) => x.id)).toEqual([3, 9]);
+    expect(r.recent.map((x) => x.id)).toEqual([8, 7, 6, 4, 2]);
   });
 });

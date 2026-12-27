@@ -411,6 +411,20 @@
         ".for(\"update\", { of: productionJobCardsTable })",
         "production_job_cards_one_running_machine"
       ]
+    },
+    {
+      "id": "L30",
+      "title": "دور جديد = أقل صلاحية: عامل الإنتاج بيشوف كروته بس",
+      "rule": "أي دور جديد بيبدأ من صفر: صلاحية واحدة صريحة (jobCards.own)، صفحة واحدة في القايمة، وأدوار الراوتر في الويب مطابقة لأدوار القايمة؛ أي مسار قراءة إضافي يحتاجه العامل يتعمل مسار مخصوص بصلاحيته بدل توسيع productionWorkflow.view.",
+      "test": "src/operatorRole.regression.test.ts",
+      "ref": "ADR 0088; NIST SP 800-53 AC-6 (least privilege); OWASP ASVS V4.1",
+      "severity": "high",
+      "date": "2026-12-27",
+      "guards": [
+        "requirePermission(OWN)",
+        "workerLinked: !!w",
+        "!canManage || q.mine"
+      ]
     }
   ]
 }

@@ -14,6 +14,7 @@ import {
   productionBatchesTable,
   productionDowntimesTable,
   productionJobCardsTable,
+  productionScrapReasonsTable,
   productionWorkflowOrdersTable,
   startJobCardSchema,
   updateFactoryWorkerSchema,
@@ -103,7 +104,17 @@ router.get("/job-cards/lookups", requireAuth, requirePermission(MANAGE), async (
 // ───────── الكروت ─────────
 router.get("/job-cards/me", requireAuth, async (req, res, next) => {
   try {
-    res.json(await actorMode(req));
+    const mode = await actorMode(req);
+    // ADR 0088: صفحة «شغلي» بتفرّق بين «مفيش شغل» و«حسابك مش مربوط بعامل»
+    const [w] = await db.select({ id: factoryWorkersTable.id }).from(factoryWorkersTable).where(and(eq(factoryWorkersTable.userId, req.user!.userId), eq(factoryWorkersTable.active, true))).limit(1);
+    res.json({ ...mode, workerLinked: !!w });
+  } catch (err) { next(err); }
+});
+
+// ADR 0088: العامل بحسابه ما عندوش productionWorkflow.view، فيقرا أسباب الهالك الفعّالة من هنا (قراءة بس).
+router.get("/job-cards/scrap-reasons", requireAuth, requirePermission(OWN), async (_req, res, next) => {
+  try {
+    res.json({ data: await db.select().from(productionScrapReasonsTable).where(eq(productionScrapReasonsTable.active, true)).orderBy(asc(productionScrapReasonsTable.sortOrder), asc(productionScrapReasonsTable.id)) });
   } catch (err) { next(err); }
 });
 

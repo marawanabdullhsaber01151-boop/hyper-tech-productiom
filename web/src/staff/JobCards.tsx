@@ -131,7 +131,7 @@ function AssignDialog({ orders, defaultOrder, onClose, onDone }: { orders: { id:
   );
 }
 
-function StartDialog({ card, onClose, onDone }: { card: JobCard; onClose: () => void; onDone: () => Promise<void> }) {
+export function StartDialog({ card, onClose, onDone }: { card: JobCard; onClose: () => void; onDone: () => Promise<void> }) {
   const act = useAct();
   const [checked, setChecked] = useState(false);
   const save = async () => {
@@ -149,9 +149,9 @@ function StartDialog({ card, onClose, onDone }: { card: JobCard; onClose: () => 
   );
 }
 
-function FinishDialog({ card, onClose, onDone }: { card: JobCard; onClose: () => void; onDone: () => Promise<void> }) {
+export function FinishDialog({ card, onClose, onDone, reasonsUrl }: { card: JobCard; onClose: () => void; onDone: () => Promise<void>; reasonsUrl?: string }) {
   const act = useAct();
-  const reasons = useScrapReasons();
+  const reasons = useScrapReasons(reasonsUrl);
   const [f, setF] = useState({ goodQty: "", scrapQty: "", reworkQty: "", scrapReasonCode: "" });
   const err = finishError(f);
   const set = (k: "goodQty" | "scrapQty" | "reworkQty") => (e: Event) => setF({ ...f, [k]: val(e) });
@@ -174,7 +174,7 @@ function FinishDialog({ card, onClose, onDone }: { card: JobCard; onClose: () =>
   );
 }
 
-function StopDialog({ card, onClose, onDone }: { card: JobCard; onClose: () => void; onDone: () => Promise<void> }) {
+export function StopDialog({ card, onClose, onDone }: { card: JobCard; onClose: () => void; onDone: () => Promise<void> }) {
   const act = useAct();
   const [reason, setReason] = useState("");
   const [notes, setNotes] = useState("");

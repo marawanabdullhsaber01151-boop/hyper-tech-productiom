@@ -4,8 +4,8 @@ import { ROLE_LABELS, roleLabel } from "./roleLabels";
 import { USER_ROLES } from "./roles";
 
 describe("roleLabels", () => {
-  it("كل دور من الـ18 له اسم عربي (دور جديد بدون اسم = الاختبار يفشل)", () => {
-    expect(USER_ROLES.length).toBe(18);
+  it("كل دور من الـ19 له اسم عربي (دور جديد بدون اسم = الاختبار يفشل)", () => {
+    expect(USER_ROLES.length).toBe(19);
     for (const role of USER_ROLES) {
       expect(typeof ROLE_LABELS[role]).toBe("string");
       expect(ROLE_LABELS[role].trim().length).toBeGreaterThan(1);

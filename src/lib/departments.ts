@@ -161,7 +161,7 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
     id: "production",
     label: "الإنتاج",
     icon: "industry",
-    roles: ["chairman", "executive_manager", "operations_manager", "production_manager", "supervisor", "production_controller", "production_quality_controller", "warehouse_manager", "hr", "hr_manager"],
+    roles: ["production_operator", "chairman", "executive_manager", "operations_manager", "production_manager", "supervisor", "production_controller", "production_quality_controller", "warehouse_manager", "hr", "hr_manager"],
     subFunctions: [
       {
         id: "production-orders",
@@ -209,6 +209,14 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
         roles: ["chairman", "production_manager", "production_controller", "supervisor", "production_quality_controller"],
         pages: [
           { id: "execution-control", label: "التنفيذ والجودة والتتبع", href: "/v2/staff/production?tab=quality", roles: ["chairman", "production_manager", "production_controller", "supervisor", "production_quality_controller"] },
+        ],
+      },
+      {
+        id: "my-work",
+        label: "شغلي",
+        roles: ["chairman", "production_operator", "supervisor"],
+        pages: [
+          { id: "my-work", label: "شغلي (كروت التشغيل بتاعتي)", href: "/v2/staff/my-work", roles: ["chairman", "production_operator", "supervisor"] },
         ],
       },
       {

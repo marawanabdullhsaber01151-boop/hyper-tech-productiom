@@ -89,7 +89,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
   { key: "productionWorkflow.cancel", label: "إلغاء أمر إنتاج", group: "دورة الإنتاج", defaultRoles: ["executive_manager", "chairman"] },
   { key: "productionWorkflow.warehouseAction", label: "اعتماد/رفض مواد أمر إنتاج", group: "دورة الإنتاج", defaultRoles: ["warehouse_manager", "storekeeper", "operations_manager", "executive_manager", "chairman"] },
   { key: "productionWorkflow.execute", label: "تنفيذ دفعة إنتاج", group: "دورة الإنتاج", defaultRoles: ["supervisor", "production_manager", "production_controller", "operations_manager", "executive_manager", "chairman"] },
-  { key: "jobCards.own", label: "تشغيل كروت التشغيل الخاصة بي (بدء/إنهاء)", group: "دورة الإنتاج", defaultRoles: ["supervisor", "production_manager", "production_controller", "operations_manager", "executive_manager", "chairman"] },
+  { key: "jobCards.own", label: "تشغيل كروت التشغيل الخاصة بي (بدء/إنهاء)", group: "دورة الإنتاج", defaultRoles: ["production_operator", "supervisor", "production_manager", "production_controller", "operations_manager", "executive_manager", "chairman"] },
   { key: "productionWorkflow.cost.record", label: "تسجيل تكلفة إنتاج", group: "التكلفة الصناعية", defaultRoles: ["supervisor", "production_manager", "operations_manager", "executive_manager", "chairman"] },
   { key: "operations.exception.resolve", label: "إغلاق استثناء تشغيلي", group: "الاستثناءات", defaultRoles: ["production_quality_controller", "quality_engineer", "production_manager", "operations_manager", "executive_manager", "chairman"] },
 

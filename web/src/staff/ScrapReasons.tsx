@@ -10,8 +10,11 @@ import { barWidth, pct100, reasonFormError, reasonOptions, type ParetoRow, type 
 
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 
-export function useScrapReasons() {
-  const q = useQuery((signal) => api.get<ScrapReason[]>("/production-execution/scrap-reasons", { signal }), []);
+/** العامل بحسابه ما عندوش صلاحية عرض الإنتاج، فبيقرا من مسار كروت التشغيل (نفس القايمة، الفعّال بس). */
+export const JOB_CARD_SCRAP_REASONS_URL = "/job-cards/scrap-reasons";
+
+export function useScrapReasons(url = "/production-execution/scrap-reasons") {
+  const q = useQuery((signal) => api.get<ScrapReason[]>(url, { signal }), [url]);
   return { ...q, list: Array.isArray(q.data) ? q.data : [] };
 }
 

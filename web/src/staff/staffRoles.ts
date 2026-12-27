@@ -66,3 +66,6 @@ export const SAFETY_MANAGE_PAGE_ROLES = ["chairman", "executive_manager", "opera
 
 /** شاشة شكاوى وتقييمات العملاء (58): نفس FEEDBACK_VIEW_ROLES في السيرفر. */
 export const FEEDBACK_PAGE_ROLES = ["chairman", "executive_manager", "sales_manager", "online_seller", "hr", "hr_manager"] as const;
+
+/** «شغلي»: العامل بحسابه + المشرف (ADR 0088). نفس أدوار صفحة departments.ts. */
+export { MY_WORK_ROLES as MY_WORK_PAGE_ROLES } from "./myWorkRoles";

@@ -21,6 +21,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   production_quality_controller: "مراقب جودة الإنتاج",
   raw_material_quality_controller: "مراقب جودة الخامات",
   quality_engineer: "مهندس الجودة",
+  production_operator: "عامل إنتاج",
 };
 
 export function roleLabel(role: string): string {

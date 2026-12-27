@@ -101,6 +101,7 @@ export const guideCopy = {
   "guide.role.production_quality_controller": "بيفحص جودة المنتج أثناء وبعد الإنتاج.",
   "guide.role.raw_material_quality_controller": "بيفحص الخامات اللي بتوصل.",
   "guide.role.quality_engineer": "مهندس الجودة: بيحلل ويقرر في المخالفات.",
+  "guide.role.production_operator": "عامل إنتاج: بيشوف كروته بس ويبدأها ويوقفها وينهيها.",
 
   // ── الاعتمادات ──
   "guide.apv.title": "الاعتماد: الطلب بيعدّي على مين وإمتى بيتصعّد",

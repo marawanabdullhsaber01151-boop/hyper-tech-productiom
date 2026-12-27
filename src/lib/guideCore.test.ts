@@ -8,7 +8,7 @@ import { DEPARTMENTS } from "./departments";
 const pol = (o: Partial<PolicyRow> & Pick<PolicyRow, "actionKey">): PolicyRow => ({ minAmount: "0", approverRoles: ["chairman"], sequence: 1, requiredApprovals: 1, active: true, ...o });
 
 describe("buildRoles", () => {
-  it("الـ18 دور كلهم بأسماء عربي، والمعتمد/المعفي صح", () => {
+  it("الـ19 دور كلهم بأسماء عربي، والمعتمد/المعفي صح", () => {
     const r = buildRoles(["chairman", "sales_manager"]);
     expect(r).toHaveLength(USER_ROLES.length);
     expect(r.every((x) => x.label.length > 0 && x.label !== x.id)).toBe(true);

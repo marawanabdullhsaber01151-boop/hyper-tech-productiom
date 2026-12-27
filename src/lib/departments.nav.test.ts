@@ -12,7 +12,7 @@ const KNOWN_EMPTY_NAV_ROLES: string[] = [];
 const pageIds = (role: (typeof USER_ROLES)[number]) =>
   getNavForRole(role).flatMap((d) => d.subFunctions.flatMap((s) => s.pages.map((p) => p.id)));
 
-describe("/nav لكل دور من الـ18 (قبول المرحلة ١)", () => {
+describe("/nav لكل دور من الـ19 (قبول المرحلة ١)", () => {
   it("كل دور بيرجّع شجرة سليمة: روابط صحيحة ومفيش صفحة مكررة جوّه نفس المحور", () => {
     for (const role of USER_ROLES) {
       const depts = getNavForRole(role);

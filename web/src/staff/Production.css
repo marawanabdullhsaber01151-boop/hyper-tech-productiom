@@ -33,3 +33,17 @@
 .prd-pareto-bar > span { display: block; height: 100%; background: var(--c-brand); }
 .prd-scrap-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 .prd-scrap-reasons li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+
+/* صفحة «شغلي» (ADR 0088): كروت كبيرة للموبايل، من غير جداول */
+.prd-my { max-width: 40rem; margin-inline: auto; }
+.prd-my-sec { display: grid; gap: var(--sp-3); margin-block-start: var(--sp-4); }
+.prd-my-sec__title { margin: 0; font-size: var(--fs-sm); color: var(--c-text-3); }
+.prd-my-card { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--c-border-1); border-radius: var(--r-sm); }
+.prd-my-card[data-status="running"] { border-color: var(--c-brand); background: var(--c-brand-soft); }
+.prd-my-card__head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
+.prd-my-card__kv { display: grid; gap: var(--sp-1); margin: 0; }
+.prd-my-card__kv > div { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.prd-my-card__kv dt { color: var(--c-text-3); font-size: var(--fs-xs); }
+.prd-my-card__kv dd { margin: 0; font-weight: 600; }
+.prd-my-card__actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-2); }
+.prd-my-card__actions > * { min-height: 3rem; }
