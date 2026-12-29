@@ -53,3 +53,6 @@
 .prd-ho-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
 .prd-ho-void { color: var(--c-text-3); text-decoration: line-through; }
 .prd-ho-void em { text-decoration: none; font-style: normal; }
+
+/* الكراتين (ADR 0090) */
+.prd-ct-video { width: 100%; max-height: 18rem; border-radius: var(--r-sm); background: var(--color-surface-sunken, transparent); }

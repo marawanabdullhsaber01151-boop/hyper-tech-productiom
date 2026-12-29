@@ -69,3 +69,4 @@ export const FEEDBACK_PAGE_ROLES = ["chairman", "executive_manager", "sales_mana
 
 /** «شغلي»: العامل بحسابه + المشرف (ADR 0088). نفس أدوار صفحة departments.ts. */
 export { MY_WORK_ROLES as MY_WORK_PAGE_ROLES } from "./myWorkRoles";
+export { CARTON_PACK_PAGE_ROLES, CARTON_RECEIVE_PAGE_ROLES } from "./cartonCore";

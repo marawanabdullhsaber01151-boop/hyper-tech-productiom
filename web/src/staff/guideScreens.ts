@@ -47,6 +47,12 @@ export const SCREENS: readonly ScreenDef[] = [
   { id: "mywork", side: "staff", pages: ["my-work"], buttons: [
     { id: "start", src: "prd:jc.start" }, { id: "stop", src: "prd:jc.stop" }, { id: "resume", src: "prd:jc.resume" }, { id: "finish", src: "prd:jc.finish" },
   ] },
+  { id: "packing", side: "staff", pages: ["packing"], buttons: [
+    { id: "print", src: "prd:ct.print" }, { id: "reprint", src: "prd:ct.reprint" },
+  ] },
+  { id: "cartonReceive", side: "staff", pages: ["carton-receive"], buttons: [
+    { id: "camera", src: "prd:ct.recv.camera" },
+  ] },
   { id: "inspect", side: "staff", pages: ["factory-quality-controller"], buttons: [{ id: "start", src: "prd:insp.start" }] },
   { id: "stock", side: "staff", pages: ["inventory", "movements", "stock-view"], buttons: [
     { id: "new", src: "inv:new" }, { id: "move", src: "inv:move.save" }, { id: "count", src: "inv:count.save" },

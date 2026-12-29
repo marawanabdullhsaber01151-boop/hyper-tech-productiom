@@ -12,6 +12,7 @@ import { TRANSFER_STUCK_HOURS } from "./transferCore";
 import { RETURN_STALE_DAYS } from "./salesReturnCore";
 import { RTV_STALE_DAYS } from "./supplierReturnCore";
 import { OPS_TRANSFER_STALE_DAYS } from "./productionSourceCore";
+import { CARTON_STALE_DAYS } from "./cartonCore";
 import { COUNT_STALE_DAYS } from "./stockCountCore";
 import { drainOutbox } from "./outbox";
 import { loadBomGraph } from "./bomGraph";
@@ -990,6 +991,28 @@ const DEFS: CheckDef[] = [
         count: r.length,
         examples: r.map((x) => `تحويل رقم ${x.id}: من ${x.days} يوم`),
         href: "/v2/staff/operations",
+      };
+    },
+  },
+  {
+    id: "cartons_packed_stale",
+    group: "stock",
+    title: "كراتين معبّأة ولسه مستلمتش في المخزن",
+    run: async () => {
+      // T5-A: كرتونة اتطبع لها استيكر ولسه ماتمسحتش في المخزن يعني بضاعة في الأرض أو استيكر ضايع
+      const r = await rows<{ code: string; days: number }>(sql`
+        SELECT carton_code AS code, floor(extract(epoch FROM (now() - packed_at)) / 86400)::int AS days
+        FROM production_cartons
+        WHERE status = 'packed' AND packed_at < now() - make_interval(days => ${CARTON_STALE_DAYS})
+        ORDER BY packed_at LIMIT 50`);
+      if (!r.length) return { status: "ok", message: "مفيش كراتين معبّأة متأخرة في الاستلام." };
+      return {
+        status: "warn",
+        message: `${countWord(r.length, { one: "كرتونة", two: "كرتونتين", few: "كراتين", many: "كرتونة" })} معبّأة ولسه ما اتمسحتش في المخزن من أكتر من ${CARTON_STALE_DAYS} أيام.`,
+        action: "اتأكد إن الكرتونة وصلت المخزن وامسحها، أو الغيها لو التعبئة كانت غلط.",
+        count: r.length,
+        examples: r.map((x) => `${x.code}: من ${x.days} يوم`),
+        href: "/v2/staff/carton-receive",
       };
     },
   },

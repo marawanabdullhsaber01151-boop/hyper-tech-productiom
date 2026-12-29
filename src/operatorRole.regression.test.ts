@@ -9,13 +9,13 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 const pageIds = (role: (typeof USER_ROLES)[number]) => getNavForRole(role).flatMap((d) => d.subFunctions.flatMap((s) => s.pages.map((p) => p.id)));
 
 describe("دور عامل الإنتاج — أقل صلاحية (L30، ADR 0088)", () => {
-  it("الدور موجود وصلاحيته الوحيدة jobCards.own (مش execute ولا view ولا أي إجراء تاني)", () => {
+  it("الدور موجود وصلاحيته jobCards.own + cartons.pack بس (مش execute ولا view ولا أي إجراء تاني)", () => {
     expect(USER_ROLES).toContain("production_operator");
     const keys = ACTION_REGISTRY.filter((a) => (a.defaultRoles as readonly string[]).includes("production_operator")).map((a) => a.key);
-    expect(keys).toEqual(["jobCards.own"]);
+    expect(keys).toEqual(["jobCards.own", "cartons.pack"]); // التعبئة (ADR 0090): طباعة استيكر فقط، مفيش مخزن ولا إنتاج
   });
   it("القايمة: صفحة «شغلي» وبس (مفيش أوامر إنتاج ولا مخزن ولا تقارير)", () => {
-    expect(pageIds("production_operator").filter((id) => id !== "approvals")).toEqual(["my-work"]);
+    expect(pageIds("production_operator").filter((id) => id !== "approvals")).toEqual(["my-work", "packing"]);
   });
   it("رئيس المجلس والمشرف يشوفوا «شغلي» برضه، وباقي الأدوار لا", () => {
     for (const r of USER_ROLES) expect(pageIds(r).includes("my-work")).toBe(["chairman", "production_operator", "supervisor"].includes(r));

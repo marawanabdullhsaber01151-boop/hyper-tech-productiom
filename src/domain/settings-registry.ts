@@ -37,6 +37,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
   { key: "production.delivery_tolerance_pct", group: "operations", type: "int", label: "سماح فرق الكمية عند استلام المخزن", hint: "لما الأمين يدخل الكمية الفعلية المستلمة، لو الفرق عن كمية الأمر (أو عن المقبول من الدفعات) أكبر من النسبة دي لازم يكتب السبب. صفر = أي فرق يحتاج سبب.", unit: "%", default: "5", min: 0, max: 50 },
   { key: "purchasing.variable_unit_tolerance_pct", group: "operations", type: "int", label: "سماح فرق الكمية الفعلية لوحدة الشراء المتغيرة", hint: "لما الفاحص يكتب الكمية الفعلية بوحدة المخزون (مثلًا طول بكرة أو وزن شيكارة) والفرق عن المعامل الاسمي أكبر من النسبة دي لازم يكتب السبب. صفر = أي فرق يحتاج سبب.", unit: "%", default: "10", min: 0, max: 50 },
   { key: "production.material_variance_tolerance_pct", group: "operations", type: "int", label: "سماح فرق الخامات المصروفة عن الوصفة", hint: "مقارنة الخامة المصروفة فعليًا (بعد المرتجع للمخزن) بالكمية المجمّدة على أمر الإنتاج. لو الصرف زاد عن الكمية بنسبة أكبر من دي الخامة بتتعلّم «زيادة». صفر = أي زيادة تتعلّم.", unit: "%", default: "5", min: 0, max: 50 },
+  { key: "production.carton_overpack_tolerance_pct", group: "operations", type: "int", label: "سماح تعبئة كراتين أكتر من كمية الأمر", hint: "لو التعبئة (مجموع قطع الكراتين غير الملغية) عدّت كمية الأمر بنسبة أكبر من دي السيستم يرفض الكرتونة الجديدة. صفر = ممنوع تعبّي أكتر من الأمر.", unit: "%", default: "10", min: 0, max: 100 },
   { key: "work.start_hour", group: "operations", type: "int", label: "بداية الدوام", hint: "الساعة (بتوقيت القاهرة، من 0 لـ 23).", unit: "ساعة", default: "9", min: 0, max: 23 },
   { key: "work.end_hour", group: "operations", type: "int", label: "نهاية الدوام", hint: "الساعة (بتوقيت القاهرة، من 1 لـ 24) وبتكون بعد البداية.", unit: "ساعة", default: "17", min: 1, max: 24 },
   { key: "work.off_day", group: "operations", type: "select", label: "يوم الإجازة الأسبوعية", default: "5", options: WEEKDAYS },
@@ -67,6 +68,11 @@ export function deliveryTolerancePct(stored: Readonly<Record<string, string>>): 
 export function materialVarianceTolerancePct(stored: Readonly<Record<string, string>>): number {
   const n = Number(resolveSettings(stored)["production.material_variance_tolerance_pct"]);
   return Number.isFinite(n) ? n : 5;
+}
+
+export function cartonOverpackTolerancePct(stored: Readonly<Record<string, string>>): number {
+  const n = Number(resolveSettings(stored)["production.carton_overpack_tolerance_pct"]);
+  return Number.isFinite(n) ? n : 10;
 }
 
 export function variableUnitTolerancePct(stored: Readonly<Record<string, string>>): number {

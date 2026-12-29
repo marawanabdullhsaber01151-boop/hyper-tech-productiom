@@ -440,6 +440,21 @@
         "is not distinct from",
         "production_output_handovers_void_check"
       ]
+    },
+    {
+      "id": "L32",
+      "title": "كراتين QR: الاستلام بالمسح سجل عهدة موقّع من غير حركة مخزون",
+      "rule": "كل كرتونة ليها كود وQR موقّع HMAC بمفتاح مشتق (فصل نطاق) من INVOICE_SEAL_KEY فمفيش مفتاح جديد، وإعادة الطباعة بتدّي نفس الكود؛ التعبئة تحت قفل صف الأمر وبحد كمية الأمر + هامش سماح قابل للضبط؛ الاستلام والإلغاء تحت قفل صف الكرتونة؛ الاستلام سجل عهدة بمخزن مطابق لنوع الأمر ومن غير حركة مخزون (المخزون بيدخل مرة واحدة عند تأكيد تسليم الأمر)؛ مفيش حذف: الإلغاء بسبب وقبل الاستلام بس.",
+      "test": "src/cartons.regression.test.ts",
+      "ref": "ADR 0090; ISO/IEC 18004 (QR Code); GS1 General Specifications (logistic label/SSCC concepts); RFC 2104 (HMAC); NIST SP 800-107; ISA-95 Part 2; PostgreSQL docs: explicit locking",
+      "severity": "high",
+      "date": "2026-12-29",
+      "guards": [
+        "packError({ orderStatus: o.status",
+        "receiveError({ status: c.status",
+        "voidCartonError({ status: c.status",
+        "production_cartons_received_check"
+      ]
     }
   ]
 }

@@ -11,13 +11,15 @@ import { StaffShell } from "../staff/StaffShell";
 import { StaffNotFound } from "../staff/SystemPages";
 import { RoleGuard } from "../staff/RoleGuard";
 import { PURCHASE_ROLES } from "../staff/purchasingCore";
-import { ACTIVITY_PAGE_ROLES, MY_WORK_PAGE_ROLES, APPROVALS_PAGE_ROLES, CONTACT_ROLES, ENGINEERING_PAGE_ROLES, FOUNDATION_PAGE_ROLES, HEALTH_ROLES, OPERATIONS_ROLES, PLANNING_PAGE_ROLES, PRODUCTION_PAGE_ROLES, RECEIVING_PAGE_ROLES, FINANCE_PAGE_ROLES, REPORT_PAGE_ROLES, SALES_PAGE_ROLES, SETTINGS_PAGE_ROLES, SALES_RETURN_PAGE_ROLES, FEEDBACK_PAGE_ROLES, SAFETY_PAGE_ROLES, STOCK_MOVEMENT_PAGE_ROLES, STOCK_ROLES, SUPPLIER_RETURN_PAGE_ROLES, WAREHOUSE_PAGE_ROLES } from "../staff/staffRoles";
+import { ACTIVITY_PAGE_ROLES, CARTON_PACK_PAGE_ROLES, CARTON_RECEIVE_PAGE_ROLES, MY_WORK_PAGE_ROLES, APPROVALS_PAGE_ROLES, CONTACT_ROLES, ENGINEERING_PAGE_ROLES, FOUNDATION_PAGE_ROLES, HEALTH_ROLES, OPERATIONS_ROLES, PLANNING_PAGE_ROLES, PRODUCTION_PAGE_ROLES, RECEIVING_PAGE_ROLES, FINANCE_PAGE_ROLES, REPORT_PAGE_ROLES, SALES_PAGE_ROLES, SETTINGS_PAGE_ROLES, SALES_RETURN_PAGE_ROLES, FEEDBACK_PAGE_ROLES, SAFETY_PAGE_ROLES, STOCK_MOVEMENT_PAGE_ROLES, STOCK_ROLES, SUPPLIER_RETURN_PAGE_ROLES, WAREHOUSE_PAGE_ROLES } from "../staff/staffRoles";
 import { LazyPage } from "./lazyPage";
 
 const loadSales = () => import("../staff/Sales").then((m) => m.Sales as ComponentType<{ key?: string }>);
 const loadPurchases = () => import("../staff/Purchases").then((m) => m.Purchases as ComponentType<{ key?: string }>);
 const loadContacts = () => import("../staff/Contacts").then((m) => m.Contacts as ComponentType<{ key?: string }>);
 const loadOperations = () => import("../staff/Operations").then((m) => m.Operations as ComponentType<{ key?: string }>);
+const loadPacking = () => import("../staff/Packing").then((m) => m.Packing as ComponentType<Record<string, never>>);
+const loadCartonReceive = () => import("../staff/CartonReceive").then((m) => m.CartonReceive as ComponentType<Record<string, never>>);
 const loadMyWork = () => import("../staff/MyWork").then((m) => m.MyWork as ComponentType<Record<string, never>>);
 const loadProduction = () => import("../staff/Production").then((m) => m.Production as ComponentType<{ key?: string }>);
 const loadFoundation = () => import("../staff/Foundation").then((m) => m.Foundation as ComponentType<{ key?: string }>);
@@ -53,6 +55,8 @@ export const staffRoutes: RouteDef[] = [
   { path: "/staff/contacts", render: () => <RoleGuard roles={CONTACT_ROLES}><LazyPage key={location.search} load={loadContacts} props={{}} /></RoleGuard> },
   { path: "/staff/operations", render: () => <RoleGuard roles={OPERATIONS_ROLES}><LazyPage key={location.search} load={loadOperations} props={{}} /></RoleGuard> },
   { path: "/staff/production", render: () => <RoleGuard roles={PRODUCTION_PAGE_ROLES}><LazyPage key={location.search} load={loadProduction} props={{}} /></RoleGuard> },
+  { path: "/staff/packing", render: () => <RoleGuard roles={CARTON_PACK_PAGE_ROLES}><LazyPage load={loadPacking} props={{}} /></RoleGuard> },
+  { path: "/staff/carton-receive", render: () => <RoleGuard roles={CARTON_RECEIVE_PAGE_ROLES}><LazyPage load={loadCartonReceive} props={{}} /></RoleGuard> },
   { path: "/staff/my-work", render: () => <RoleGuard roles={MY_WORK_PAGE_ROLES}><LazyPage load={loadMyWork} props={{}} /></RoleGuard> },
   { path: "/staff/reports", render: () => <RoleGuard roles={REPORT_PAGE_ROLES}><LazyPage load={loadReports} props={{}} /></RoleGuard> },
   { path: "/staff/settings", render: () => <RoleGuard roles={SETTINGS_PAGE_ROLES}><LazyPage load={loadSettings} props={{}} /></RoleGuard> },

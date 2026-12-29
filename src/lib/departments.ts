@@ -220,6 +220,14 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
         ],
       },
       {
+        id: "packing",
+        label: "التعبئة (كراتين QR)",
+        roles: ["chairman", "production_operator", "supervisor", "production_manager", "production_controller"],
+        pages: [
+          { id: "packing", label: "التعبئة وطباعة الاستيكر", href: "/v2/staff/packing", roles: ["chairman", "production_operator", "supervisor", "production_manager", "production_controller"] },
+        ],
+      },
+      {
         id: "planning",
         label: "التخطيط و MRP",
         roles: ["chairman", "production_manager", "production_controller", "warehouse_manager"],
@@ -260,6 +268,14 @@ export const DEPARTMENTS: readonly NavDepartment[] = [
         pages: [
           { id: "production-requests-warehouse", label: "طلبات إنتاج بانتظار المخزن", href: "/v2/staff/production?tab=requests", roles: ["chairman", "warehouse_manager", "storekeeper"] },
           { id: "factory-warehouse-manager", label: "قرار خامات أوامر الإنتاج", href: "/v2/staff/production?tab=orders", roles: ["chairman", "warehouse_manager", "storekeeper"] },
+        ],
+      },
+      {
+        id: "wh-cartons",
+        label: "استلام الكراتين",
+        roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"],
+        pages: [
+          { id: "carton-receive", label: "استلام كراتين بمسح QR", href: "/v2/staff/carton-receive", roles: ["chairman", "executive_manager", "warehouse_manager", "storekeeper"] },
         ],
       },
       { id: "wh-transfers", label: "التحويلات بين المخازن", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[], pages: [{ id: "wh-transfers-all", label: "تحويلات بين المخازن", href: "/v2/staff/warehouse-transfers", roles: WAREHOUSE_VIEW_ROLES as readonly UserRole[] }] },

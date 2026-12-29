@@ -15,7 +15,7 @@ const movements = read("src/routes/movements.ts");
 const nav = read("src/routes/nav.ts");
 const main = read("src/main.ts");
 
-const STATIC_SUBS = ["wh-overview", "wh-production", "wh-transfers", "wh-counts", "wh-returns"];
+const STATIC_SUBS = ["wh-overview", "wh-production", "wh-transfers", "wh-counts", "wh-returns", "wh-cartons"];
 
 describe("الهجرة 0111", () => {
   it("بعد 0110 مباشرة وفيها Rollback", () => {
