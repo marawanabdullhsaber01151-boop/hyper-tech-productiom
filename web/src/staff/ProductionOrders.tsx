@@ -14,6 +14,7 @@ import { InternalOrderDialog } from "./ProductionInternalOrder";
 import { OrderNotes } from "./ProductionNotes";
 import { MaterialVariance } from "./MaterialVariance";
 import { normalizeNumber } from "./recipesCore";
+import type { Tally } from "./cartonCore";
 import { canReadNotes, hoursLabel, stalledMap, type StalledRow } from "./oversightCore";
 import {
   ORDER_PRIORITIES,
@@ -289,6 +290,8 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
   // T2: الأمين بيدخل العدد الفعلي من غير اقتراح (ADR 0073)
   const [received, setReceived] = useState("");
   const warehouseReceipt = kind === "confirm" && row.workflowStatus === "delivery_pending_warehouse";
+  const cartons = useQuery((signal) => (warehouseReceipt ? api.get<Tally>(`/cartons/tally/${row.id}`, { signal }).catch(() => null) : Promise.resolve(null)), [warehouseReceipt, row.id]);
+  const ct = cartons.data && "cartons" in cartons.data && cartons.data.cartons > 0 ? cartons.data : null;
   const receivedOk = /^\d{1,9}(\.\d{1,3})?$/.test(normalizeNumber(received)) && Number(normalizeNumber(received)) > 0;
   const receivedDiffers = warehouseReceipt && receivedOk && Number(normalizeNumber(received)) !== Number(row.qty);
   // اقتراح تلقائي: الأقل حِملًا، لحد ما المستخدم يختار بنفسه.
@@ -374,6 +377,13 @@ function OrderDialog({ row, kind, onClose, onDone }: { row: OrderRow; kind: Orde
             <Field label={t("prd.ord.f.qty")} hint={t("prd.ord.f.qtyHint")} required error={received && !receivedOk ? t("prd.ord.f.qtyBad") : undefined}>
               <Input inputMode="decimal" value={received} onInput={(e) => setReceived(val(e))} />
             </Field>
+            {ct ? (
+              <div class="prd-ct-tally">
+                <p class="prd-muted">{t("prd.ord.f.cartons", { n: formatNumber(ct.receivedCartons), r: formatNumber(ct.receivedPieces), p: formatNumber(ct.packedPieces) })}</p>
+                {ct.waitingPieces > 0 ? <p class="prd-muted">{t("prd.ord.f.cartonsWaiting", { w: formatNumber(ct.waitingPieces) })}</p> : null}
+                {ct.receivedPieces > 0 ? <Button size="sm" variant="secondary" onClick={() => setReceived(String(ct.receivedPieces))}>{t("prd.ord.f.cartonsUse")}</Button> : null}
+              </div>
+            ) : null}
             {receivedDiffers ? <Field label={t("prd.ord.f.reason")} hint={t("prd.ord.f.reasonHint")}><Textarea rows={2} maxLength={300} value={reason} onInput={(e) => setReason(val(e))} /></Field> : null}
           </>
         ) : null}

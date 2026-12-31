@@ -50,6 +50,6 @@ describe("cartonCore", () => {
     expect(voidCartonError({ status: "voided", reason: "غلط عد" })?.code).toBe("CARTON_NOT_PACKED");
   });
   it("cartonTally: الملغي مش بيتعدّ", () => {
-    expect(cartonTally([{ status: "received", qty: "12.000" }, { status: "packed", qty: "12.000" }, { status: "voided", qty: "12.000" }])).toEqual({ packedPieces: 24, receivedPieces: 12, waitingPieces: 12, cartons: 2 });
+    expect(cartonTally([{ status: "received", qty: "12.000" }, { status: "packed", qty: "12.000" }, { status: "voided", qty: "12.000" }])).toEqual({ packedPieces: 24, receivedPieces: 12, waitingPieces: 12, cartons: 2, receivedCartons: 1 });
   });
 });

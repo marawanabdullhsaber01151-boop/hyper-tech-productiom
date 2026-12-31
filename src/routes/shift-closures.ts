@@ -4,7 +4,7 @@ import { Router } from "express";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
-import { closeShiftSchema, factoryWorkersTable, productionDowntimesTable, productionJobCardsTable, productionOutputHandoversTable, productionShiftClosuresTable } from "../db/schema";
+import { closeShiftSchema, factoryWorkersTable, productionDowntimesTable, productionCartonsTable, productionJobCardsTable, productionOutputHandoversTable, productionShiftClosuresTable } from "../db/schema";
 import { requireAuth, requirePermission } from "../middleware/auth";
 import { writeAuditEvent } from "../lib/governance";
 import { nextPhase0Number } from "../lib/phase0";
@@ -49,7 +49,11 @@ router.get("/shift-closures/preview", requireAuth, requirePermission(MANAGE), as
     const date = q.date ?? todayCairo(new Date());
     const shift = q.shift ? q.shift : null;
     const { cards, running } = await loadScope(db, date, shift, false);
-    res.json({ date, shift, running, cards: cards.map((c) => ({ ...c, handedQty: (c.handedMilli / 1000).toFixed(3) })), totals: closureTotals(cards), gate: closureGate({ running, cards }) });
+    // الكراتين اللي اتعبّت في اليوم (بتوقيت القاهرة، من غير الملغي): معلومة للمشرف، مش شرط في البوابة.
+    const [ct] = await db.select({ n: sql<string>`count(*)::text`, q: sql<string>`coalesce(sum(${productionCartonsTable.qty}), 0)::text` }).from(productionCartonsTable)
+      .where(and(sql`${productionCartonsTable.status} <> 'voided'`, sql`(${productionCartonsTable.packedAt} at time zone 'Africa/Cairo')::date = ${date}::date`));
+    const cartons = { count: Number(ct?.n ?? 0), pieces: Math.round(Number(ct?.q ?? 0)) };
+    res.json({ date, shift, running, cartons, cards: cards.map((c) => ({ ...c, handedQty: (c.handedMilli / 1000).toFixed(3) })), totals: closureTotals(cards), gate: closureGate({ running, cards }) });
   } catch (err) { next(err); }
 });
 

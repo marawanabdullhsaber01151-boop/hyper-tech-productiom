@@ -82,11 +82,11 @@ export function voidCartonError(a: { status: string; reason: string }): { code: 
 
 export interface TallyRow { status: string; qty: string }
 /** مجاميع القطع: معبّأ (مش ملغي)، مستلم، ومنتظر الاستلام. */
-export function cartonTally(rows: readonly TallyRow[]): { packedPieces: number; receivedPieces: number; waitingPieces: number; cartons: number } {
-  let rec = 0, wait = 0, n = 0;
+export function cartonTally(rows: readonly TallyRow[]): { packedPieces: number; receivedPieces: number; waitingPieces: number; cartons: number; receivedCartons: number } {
+  let rec = 0, wait = 0, n = 0, rn = 0;
   for (const r of rows) {
     const q = Math.round((parseMilli(r.qty) ?? 0) / 1000);
-    if (r.status === "received") { rec += q; n++; } else if (r.status === "packed") { wait += q; n++; }
+    if (r.status === "received") { rec += q; n++; rn++; } else if (r.status === "packed") { wait += q; n++; }
   }
-  return { packedPieces: rec + wait, receivedPieces: rec, waitingPieces: wait, cartons: n };
+  return { packedPieces: rec + wait, receivedPieces: rec, waitingPieces: wait, cartons: n, receivedCartons: rn };
 }

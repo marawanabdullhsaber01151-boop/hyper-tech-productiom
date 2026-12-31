@@ -40,6 +40,12 @@ describe("كراتين QR (L32، ADR 0090)", () => {
     expect(verifyCartonScan(p.replace("CT-000123", "CT-000124"), KEY)).toMatchObject({ ok: false });
     expect(verifyCartonScan(p, "j".repeat(40))).toMatchObject({ ok: false });
   });
+  it("عدّاد الكراتين معلومة مساعدة بس: بيتقرا من مسار التجميع ومش بيدخل في كمية التأكيد تلقائيًا", () => {
+    expect(r).toContain('router.get("/cartons/tally/:orderId"');
+    expect(read("./routes/shift-closures.ts")).toContain("productionCartonsTable");
+    expect(read("../web/src/staff/ProductionOrders.tsx")).toContain("setReceived(String(ct.receivedPieces))");
+    expect(read("../web/src/staff/ProductionOrders.tsx")).not.toMatch(/useState\(ct\./);
+  });
   it("المايجريشن: قيود الحالة والاستلام والإلغاء", () => {
     expect(mig).toContain("production_cartons_status_check");
     expect(mig).toContain("production_cartons_received_check");

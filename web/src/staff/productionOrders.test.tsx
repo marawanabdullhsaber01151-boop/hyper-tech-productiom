@@ -22,6 +22,7 @@ function stub() {
     if (key === "GET /production-workflow/recipes") return json({ data: [{ id: 4, productName: "بطارية 12 فولت", productCode: "B12" }] });
     if (key === "GET /production-oversight/stalled") return json({ data: [{ id: 2, orderNumber: "PO-2", workflowStatus: "in_production", idleHours: 30.5, thresholdHours: 24, ratio: 1.3 }] });
     if (key === "GET /production-oversight/orders/2/notes") return json({ data: [{ id: 1, kind: "issue", body: "الماكينة بتسخن", createdByName: "منى", createdAt: "2026-11-02T08:00:00Z" }] });
+    if (key === "GET /cartons/tally/4") return json({ data: { packedPieces: 100, receivedPieces: 88, waitingPieces: 12, cartons: 3, receivedCartons: 2 } });
     if (key.endsWith("/lifecycle")) return json(LIFE);
     return json({ data: {} });
   }));
@@ -98,6 +99,22 @@ describe("تبويب أوامر الإنتاج", () => {
     fireEvent.input(await within(dlg).findByLabelText(/سبب الفرق/), { target: { value: "تالف في النقل" } });
     fireEvent.click(within(dlg).getByRole("button", { name: "تأكيد" }));
     await waitFor(() => expect(calls.find((c) => c.key === "PATCH /production-workflow/4/confirm-delivery")?.body).toMatchObject({ receivedQty: "90", varianceReason: "تالف في النقل" }));
+  });
+
+  it("عدّاد الكراتين معلومة: مفيش تعبئة تلقائية، والزرار الصريح بيملا مجموع المستلم", async () => {
+    login("warehouse_manager");
+    EXTRA.push({ id: 4, orderNumber: "PO-4", productName: "مشترك 5 فيشة", qty: "100", unit: "قطعة", priority: "normal", workflowStatus: "delivery_pending_warehouse", neededBy: "2099-01-01", createdById: 9, createdByName: "مبيعات", createdAt: "2026-11-01T08:00:00Z" });
+    stub();
+    mount();
+    await screen.findAllByText("PO-4");
+    fireEvent.click(within(rowOf("PO-4")).getByRole("button", { name: "تأكيد التسليم" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(await within(dlg).findByText(/2 كرتونة/)).toBeTruthy();
+    expect(within(dlg).getByText(/12 قطعة معبّأة لسه ما اتمسحتش/)).toBeTruthy();
+    const qty = within(dlg).getByLabelText(/الكمية اللي استلمتها فعلًا/) as HTMLInputElement;
+    expect(qty.value).toBe("");
+    fireEvent.click(within(dlg).getByRole("button", { name: "استخدم مجموع الكراتين" }));
+    expect(qty.value).toBe("88");
   });
 
   it("مدير الإنتاج يرسل الأمر للتنفيذ بعد اعتماد المواد", async () => {

@@ -4,7 +4,7 @@ export interface Carton {
   id: number; cartonCode: string; workflowOrderId: number; qty: string; lengthM: string | null; status: "packed" | "received" | "voided"; printCount: number;
   packedAt: string; receivedAt: string | null; voidReason: string | null; orderNumber: string; productName: string; warehouseName: string | null; payload?: string;
 }
-export interface Tally { packedPieces: number; receivedPieces: number; waitingPieces: number; cartons: number }
+export interface Tally { packedPieces: number; receivedPieces: number; waitingPieces: number; cartons: number; receivedCartons: number }
 
 /** صلاحية الإلغاء في الواجهة (السيرفر هو الحَكَم): أدوار cartons.manage. */
 export const CARTON_MANAGE_ROLES = ["supervisor", "production_manager", "production_controller", "warehouse_manager", "operations_manager", "executive_manager", "chairman"] as const;

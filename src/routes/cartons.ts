@@ -103,6 +103,15 @@ router.get("/cartons", requireAuth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// عدّاد الكراتين لأمر (للأمين وقت تأكيد الاستلام): معلومة مساعدة بس، الكمية الفعلية بيحددها الأمين بنفسه (ADR 0073).
+router.get("/cartons/tally/:orderId", requireAuth, async (req, res, next) => {
+  try {
+    const allowed = (await hasPermission(req, "cartons.pack")) || (await hasPermission(req, "cartons.receive")) || (await hasPermission(req, "cartons.manage"));
+    if (!allowed) throw fail(403, "مفيش صلاحية", "FORBIDDEN");
+    res.json({ data: await tallyOf(db, parseId(req.params.orderId)) });
+  } catch (err) { next(err); }
+});
+
 // إعادة طباعة الاستيكر (نفس الـQR): بيزوّد عدّاد الطباعة ويتسجّل.
 router.get("/cartons/:id/label", requireAuth, async (req, res, next) => {
   try {

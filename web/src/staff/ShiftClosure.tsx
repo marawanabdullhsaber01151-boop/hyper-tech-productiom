@@ -9,7 +9,7 @@ import { formatNumber } from "../lib/format";
 import { HandoverDialog, type HandoverCard } from "./Handover";
 
 interface PCard { id: number; cardNumber: string; workerName: string; goodQty: string; handedQty: string }
-interface Preview { date: string; running: number; cards: PCard[]; totals: { cardsCount: number; goodQty: string; scrapQty: string; reworkQty: string; stoppageMinutes: number }; gate: { code: string; message: string } | null }
+interface Preview { date: string; running: number; cartons?: { count: number; pieces: number }; cards: PCard[]; totals: { cardsCount: number; goodQty: string; scrapQty: string; reworkQty: string; stoppageMinutes: number }; gate: { code: string; message: string } | null }
 interface Closure { id: number; closureNumber: string; closureDate: string; shiftCode: string | null; cardsCount: number; goodQty: string; scrapQty: string }
 const val = (e: Event) => (e.target as HTMLInputElement).value;
 const n = (s: string) => formatNumber(Number(s));
@@ -56,6 +56,7 @@ export function ShiftClosure() {
       {q.error ? <InlineAlert tone="danger" title={t("prd.err")}>{q.error.message}</InlineAlert> : null}
       {p?.gate ? <InlineAlert tone="warn">{t(`prd.sc.gate.${p.gate.code}` as CopyKey)}</InlineAlert> : null}
       {p ? <p class="prd-muted">{t("prd.sc.totals", { n: String(p.totals.cardsCount), good: n(p.totals.goodQty), scrap: n(p.totals.scrapQty), rework: n(p.totals.reworkQty), stop: formatNumber(p.totals.stoppageMinutes) })}</p> : null}
+      {p?.cartons ? <p class="prd-muted">{t("prd.sc.cartons", { n: formatNumber(p.cartons.count), p: formatNumber(p.cartons.pieces) })}</p> : null}
       <DataTable columns={columns} rows={p?.cards ?? []} rowKey={(c) => c.id} caption={t("prd.sc.caption")} loading={q.loading} empty={<EmptyState title={t("prd.sc.empty")} compact />} />
       <Field label={t("prd.sc.notes")}><Input value={notes} onInput={(e) => setNotes(val(e))} /></Field>
       <div class="prd-toolbar"><Button loading={act.busy} disabled={!p || p.gate !== null} onClick={() => void close()}>{t("prd.sc.close")}</Button></div>
