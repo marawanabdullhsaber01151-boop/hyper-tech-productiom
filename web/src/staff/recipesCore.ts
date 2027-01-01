@@ -22,6 +22,8 @@ export interface RecipeRow {
   referencePrice: string | null;
   expectedProductionDays: number | null;
   isActive: boolean;
+  /** ADR 0091: يظهر في كتالوج البوابة (مستقلة عن التفعيل) */
+  portalVisible?: boolean;
   description: string | null;
 }
 

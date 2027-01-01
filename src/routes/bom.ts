@@ -2,10 +2,13 @@
 
 import { entryUnitsFor, loadUnitContexts, lineToStock, unitOptionsFor } from "../lib/lineUnits";
 import { Router } from "express";
+import { normalizeLengths } from "../lib/portalLengthCore";
 import { eq, and, asc, count, inArray, getTableColumns, sql } from "drizzle-orm";
 import {
   db,
   bomRecipesTable,
+  bomRecipeLengthsTable,
+  setRecipeLengthsSchema,
   bomRecipeItemsTable,
   insertBomRecipeSchema,
   insertBomRecipeItemSchema,
@@ -630,6 +633,41 @@ router.patch(
     }
   },
 );
+
+// GET /api/v1/bom/:id/lengths — الأطوال اللي العميل يقدر يختارها (ADR 0091)
+router.get("/bom/:id/lengths", requireAuth, requireRole(...PERMISSIONS.bom.view), async (req, res, next) => {
+  try {
+    const id = parseIdParam(req.params.id, res);
+    if (id === null) return;
+    const rows = await db.select({ length: bomRecipeLengthsTable.lengthM }).from(bomRecipeLengthsTable)
+      .where(and(eq(bomRecipeLengthsTable.bomRecipeId, id), eq(bomRecipeLengthsTable.isActive, true))).orderBy(bomRecipeLengthsTable.lengthM);
+    res.json({ data: rows.map((r) => String(r.length)) });
+  } catch (err) { next(err); }
+});
+
+// PUT /api/v1/bom/:id/lengths — استبدال قايمة الأطوال المتاحة للعميل (مرتبة ومن غير تكرار)
+router.put("/bom/:id/lengths", requireAuth, requirePermission("bom.edit"), async (req, res, next) => {
+  try {
+    const id = parseIdParam(req.params.id, res);
+    if (id === null) return;
+    const body = setRecipeLengthsSchema.parse(req.body ?? {});
+    const norm = normalizeLengths(body.lengths);
+    if (!norm.ok) {
+      res.status(422).json({ error: { code: "LENGTH_INVALID", message: norm.message } });
+      return;
+    }
+    const saved = await db.transaction(async (tx) => {
+      const [recipe] = await tx.select({ id: bomRecipesTable.id }).from(bomRecipesTable).where(eq(bomRecipesTable.id, id)).for("update").limit(1);
+      if (!recipe) throw Object.assign(new Error("الوصفة غير موجودة"), { status: 404 });
+      const before = await tx.select({ length: bomRecipeLengthsTable.lengthM }).from(bomRecipeLengthsTable).where(eq(bomRecipeLengthsTable.bomRecipeId, id));
+      await tx.delete(bomRecipeLengthsTable).where(eq(bomRecipeLengthsTable.bomRecipeId, id));
+      if (norm.lengths.length) await tx.insert(bomRecipeLengthsTable).values(norm.lengths.map((l) => ({ bomRecipeId: id, lengthM: l })));
+      await writeAuditEvent({ actorUserId: req.user!.userId, actorName: req.user!.username, actionKey: "bom.recipe.lengths", resourceType: "bom_recipe", resourceId: id, beforeData: { lengths: before.map((b) => String(b.length)) }, afterData: { lengths: norm.lengths }, ipAddress: req.ip, userAgent: req.get("user-agent"), executor: tx });
+      return norm.lengths;
+    });
+    res.json({ data: saved });
+  } catch (err) { next(err); }
+});
 
 // DELETE /api/v1/bom/:id
 router.delete(

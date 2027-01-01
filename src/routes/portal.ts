@@ -10,6 +10,7 @@
  */
 import { loadRecipeRoutings } from "../lib/routingResolve";
 import { recipeSellableToCustomer } from "../lib/recipeVisibility";
+import { lengthMilli, lengthText, portalLengthError } from "../lib/portalLengthCore";
 import { Router, Request, Response, NextFunction } from "express";
 import { addActivationEvent } from "../lib/activationEvents";
 import { and, asc, eq, desc, sql, inArray, gt, gte, isNull, ne, count, or } from "drizzle-orm";
@@ -30,6 +31,7 @@ import {
   contactsTable,
   bomRecipesTable,
   bomRecipeItemsTable,
+  bomRecipeLengthsTable,
   deliveryMethodRulesTable,
   productionWorkflowOrdersTable,
   portalCartItemsTable,
@@ -1676,7 +1678,23 @@ router.patch(
   },
 );
 
+/** ADR 0091: الأطوال المتاحة للعميل لكل موديل (نصوص بـ3 خانات، مرتبة). */
+async function loadOfferedLengths(recipeIds: number[]): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  if (recipeIds.length === 0) return out;
+  const rows = await db
+    .select({ id: bomRecipeLengthsTable.bomRecipeId, length: bomRecipeLengthsTable.lengthM })
+    .from(bomRecipeLengthsTable)
+    .where(and(inArray(bomRecipeLengthsTable.bomRecipeId, recipeIds), eq(bomRecipeLengthsTable.isActive, true)))
+    .orderBy(bomRecipeLengthsTable.lengthM);
+  for (const r of rows) out.set(r.id, [...(out.get(r.id) ?? []), String(r.length)]);
+  return out;
+}
+const lengthFail = (e: { code: string; message: string }) => Object.assign(new Error(e.message), { status: 400, code: e.code });
+
 const portalCartMutationSchema = z.object({
+  /** ADR 0091: الطول المختار (بالمتر) لو الموديل ليه أطوال */
+  lengthM: z.string().trim().max(12).optional().nullable(),
   bomRecipeId: z.number().int().positive(),
   qty: z.coerce.number().int().min(1, "الكمية يجب أن تكون رقمًا صحيحًا موجبًا"),
   mode: z.enum(["add", "set"]).default("add"),
@@ -1715,7 +1733,8 @@ router.get(
           productName: bomRecipesTable.productName,
           productCode: bomRecipesTable.productCode,
           qty: portalCartItemsTable.qty,
-          available: bomRecipesTable.isActive,
+          lengthM: portalCartItemsTable.lengthM,
+          available: sql<boolean>`${bomRecipesTable.isActive} and ${bomRecipesTable.portalVisible}`,
           createdAt: portalCartItemsTable.createdAt,
           updatedAt: portalCartItemsTable.updatedAt,
         })
@@ -1774,6 +1793,11 @@ router.post(
           });
         }
 
+        const offeredLengths = (await loadOfferedLengths([recipe.id])).get(recipe.id) ?? [];
+        const lengthProblem = portalLengthError(offeredLengths, data.lengthM);
+        if (lengthProblem) throw lengthFail(lengthProblem);
+        const cartLength = data.lengthM ? lengthText(lengthMilli(data.lengthM)!) : null;
+
         const [existing] = await tx
           .select({ qty: portalCartItemsTable.qty })
           .from(portalCartItemsTable)
@@ -1782,6 +1806,7 @@ router.post(
               eq(portalCartItemsTable.portalCustomerId, customerId),
               memberIsSql(portalCartItemsTable.memberId, cartMemberId),
               eq(portalCartItemsTable.bomRecipeId, data.bomRecipeId),
+              cartLength === null ? sql`${portalCartItemsTable.lengthM} IS NULL` : sql`${portalCartItemsTable.lengthM} = ${cartLength}`,
             ),
           )
           .limit(1);
@@ -1801,19 +1826,19 @@ router.post(
         }
 
         const upserted = await tx.execute(sql`
-          INSERT INTO portal_cart_items (portal_customer_id, member_id, bom_recipe_id, qty)
-          VALUES (${customerId}, ${cartMemberId}, ${recipe.id}, ${String(nextQty)})
-          ON CONFLICT (portal_customer_id, (COALESCE(member_id, 0)), bom_recipe_id)
+          INSERT INTO portal_cart_items (portal_customer_id, member_id, bom_recipe_id, length_m, qty)
+          VALUES (${customerId}, ${cartMemberId}, ${recipe.id}, ${cartLength}, ${String(nextQty)})
+          ON CONFLICT (portal_customer_id, (COALESCE(member_id, 0)), bom_recipe_id, (COALESCE(length_m, 0)))
           DO UPDATE SET qty = EXCLUDED.qty, updated_at = now()
-          RETURNING id, qty, bom_recipe_id AS "recipeId"
+          RETURNING id, qty, length_m AS "lengthM", bom_recipe_id AS "recipeId"
         `);
-        const saved = upserted.rows[0] as { id: number; qty: string; recipeId: number };
+        const saved = upserted.rows[0] as { id: number; qty: string; lengthM: string | null; recipeId: number };
         return { ...saved, ...recipe };
       });
       res.json(result);
     } catch (err: any) {
       if (err?.status) {
-        res.status(err.status).json({ error: { message: err.message } });
+        res.status(err.status).json({ error: { ...(err.code ? { code: err.code } : {}), message: err.message } });
         return;
       }
       next(err);
@@ -1829,6 +1854,13 @@ router.delete(
     try {
       const bomRecipeId = portalRecipeParam.parse(req.params.bomRecipeId);
       const owner = await resolveCartOwner(req);
+      // ADR 0091: ?length= بيحدد السطر (نفس الموديل بطولين = سطرين)؛ من غيره بيمسح كل أسطر الموديل (السلوك القديم).
+      const lengthRaw = typeof req.query.length === "string" ? req.query.length : null;
+      const lengthDel = lengthRaw === null ? undefined : lengthMilli(lengthRaw);
+      if (lengthRaw !== null && lengthDel === null) {
+        res.status(400).json({ error: { message: "الطول غير صالح" } });
+        return;
+      }
       await db
         .delete(portalCartItemsTable)
         .where(
@@ -1836,6 +1868,7 @@ router.delete(
             eq(portalCartItemsTable.portalCustomerId, owner.customerId),
             memberIsSql(portalCartItemsTable.memberId, owner.memberId),
             eq(portalCartItemsTable.bomRecipeId, bomRecipeId),
+            lengthDel === undefined ? undefined : sql`${portalCartItemsTable.lengthM} = ${lengthText(lengthDel!)}`,
           ),
         );
       res.status(204).send();
@@ -2245,6 +2278,7 @@ router.get(
       );
 
       const cartonByRecipe = await loadCartonConversions(recipeIds);
+      const lengthsByRecipe = await loadOfferedLengths(recipeIds);
       const products = recipes.map((r) => {
         const identity = resolvePortalProductIdentity(
           { productCode: r.productCode, productName: r.productName },
@@ -2264,6 +2298,7 @@ router.get(
           orderCount: r.orderCount,
           primaryImage: primaryImageByRecipe.get(r.id) ?? null,
           cartonConversion: cartonByRecipe.get(r.id) ?? null,
+          lengths: lengthsByRecipe.get(r.id) ?? [],
         };
       });
       res.json(products);
@@ -2388,6 +2423,7 @@ router.get(
         secondaryImages,
         featuredIngredients,
         cartonConversion,
+        lengths: (await loadOfferedLengths([recipe.id])).get(recipe.id) ?? [],
       });
     } catch (err) {
       next(err);
@@ -2409,6 +2445,8 @@ export const submitOrderSchema = z.object({
           .string()
           .regex(/^(?=.*[1-9])[0-9]{1,6}(?:\.[0-9]{1,3})?$/),
         unit: z.string().optional().default("قطعة"),
+        /** ADR 0091: الطول المختار بالمتر (إجباري لو الموديل ليه أطوال متاحة) */
+        lengthM: z.string().trim().max(12).optional().nullable(),
         // Phase 5 (Governance & Portal project): which unit the customer
         // typed `qty` in. "piece" (default) means qty is already canonical.
         // "carton" means qty is a carton count and must be converted to
@@ -2624,6 +2662,7 @@ router.post(
           const again = orderRefusal(locked ?? null, customer.id, todayCairo(new Date()));
           if (again !== null) throw Object.assign(new Error(ORDER_REFUSAL_TEXT[again]), { status: 409, code: `QUOTE_${again}` });
         }
+        const offeredByRecipe = await loadOfferedLengths(canonicalItems.map((i) => i.bomRecipeId));
         for (const item of canonicalItems) {
           const [recipe] = await tx
             .select()
@@ -2643,6 +2682,13 @@ router.post(
               ),
               { status: 400 },
             );
+          }
+          // ADR 0091: الطول إجباري ومن الأطوال المتاحة لو الموديل ليه أطوال. طلب عرض السعر مالوش طول (الموظف بيحدده).
+          let orderLength: string | null = null;
+          if (!quoteCtx) {
+            const lengthProblem = portalLengthError(offeredByRecipe.get(item.bomRecipeId) ?? [], item.lengthM);
+            if (lengthProblem) throw lengthFail(lengthProblem);
+            orderLength = item.lengthM ? lengthText(lengthMilli(item.lengthM)!) : null;
           }
           const orderNumber = await generateWorkflowOrderNumber(tx);
           const qtyNumber = Number(item.qty);
@@ -2684,6 +2730,7 @@ router.post(
               productName: recipe.productName,
               qty: item.qty,
               unit: item.unit,
+              lengthM: orderLength,
               piecesPerCarton: cartonAtOrder.get(item.bomRecipeId)?.piecesPerCarton ?? null,
               paymentTerms,
               bomRecipeId: item.bomRecipeId,

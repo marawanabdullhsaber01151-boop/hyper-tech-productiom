@@ -9,6 +9,7 @@ import {
   boolean,
   timestamp,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { inventoryItemsTable } from "./inventory";
@@ -49,6 +50,8 @@ export const bomRecipesTable = pgTable(
   // default in that formula rather than failing.
   expectedProductionDays: integer("expected_production_days"),
   isActive: boolean("is_active").notNull().default(true),
+  // ADR 0091: يظهر في كتالوج البوابة (مستقلة عن isActive)؛ الوسيط مقفول دايمًا بقاعدة recipeVisibility
+  portalVisible: boolean("portal_visible").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -137,6 +140,8 @@ export const insertBomRecipeSchema = z.object({
   referencePrice: bomMoneyString.optional().nullable(),
   expectedProductionDays: z.number().int().positive().optional().nullable(),
   isActive: z.boolean().optional().default(true),
+  // ADR 0091: علامة «يظهر في البوابة» (مستقلة عن التفعيل)
+  portalVisible: z.boolean().optional(),
 });
 
 export const insertBomRecipeItemSchema = z.object({
@@ -167,3 +172,19 @@ export type InsertBomRecipe = z.infer<typeof insertBomRecipeSchema>;
 export type BomRecipe = typeof bomRecipesTable.$inferSelect;
 export type InsertBomRecipeItem = z.infer<typeof insertBomRecipeItemSchema>;
 export type BomRecipeItem = typeof bomRecipeItemsTable.$inferSelect;
+
+/** ADR 0091: الأطوال اللي العميل يقدر يختارها لكل موديل (بالمتر). */
+export const bomRecipeLengthsTable = pgTable(
+  "bom_recipe_lengths",
+  {
+    id: serial("id").primaryKey(),
+    bomRecipeId: integer("bom_recipe_id").notNull().references(() => bomRecipesTable.id, { onDelete: "cascade" }),
+    lengthM: numeric("length_m", { precision: 8, scale: 3 }).notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ unique: uniqueIndex("bom_recipe_lengths_recipe_length_unique").on(t.bomRecipeId, t.lengthM) }),
+);
+export const setRecipeLengthsSchema = z.object({
+  lengths: z.array(z.string().trim().regex(/^\d{1,4}(\.\d{1,3})?$/, "الطول رقم بالمتر (لحد 3 خانات عشرية)")).max(30, "30 طول بالكتير"),
+});

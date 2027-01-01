@@ -455,6 +455,21 @@
         "voidCartonError({ status: c.status",
         "production_cartons_received_check"
       ]
+    },
+    {
+      "id": "L33",
+      "title": "ظهور المنتج في البوابة واختيار الطول: السيرفر هو الحَكَم",
+      "rule": "علامة «يظهر في البوابة» مستقلة عن التفعيل وداخلة في شرط البيع للعميل في كل مسارات البوابة؛ الأطوال المتاحة بتتحدد لكل موديل، والطول إجباري ومن القايمة بس لو فيه أطوال (بيتفحص في السيرفر عند السلة والطلب) وبيروح لأمر الإنتاج؛ نفس الموديل بطولين سطرين في السلة بفهرس فريد بيشمل الطول؛ طلب عرض السعر مالوش طول.",
+      "test": "src/portalLengths.regression.test.ts",
+      "ref": "ADR 0091; OWASP ASVS V5 (التحقق من المدخلات في الخادم)؛ PostgreSQL docs: unique indexes on expressions",
+      "severity": "medium",
+      "date": "2026-12-31",
+      "guards": [
+        "bomRecipesTable.portalVisible",
+        "if (!quoteCtx)",
+        "lengthM: orderLength",
+        "(COALESCE(length_m, 0))"
+      ]
     }
   ]
 }

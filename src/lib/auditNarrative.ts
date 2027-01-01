@@ -121,6 +121,7 @@ function moreExact(who: string): Record<string, string> {
     "engineering.change.rejected": `${who} رفض طلب تغيير هندسي`,
     "bom.recipe.create": `${who} أنشأ وصفة تصنيع`,
     "bom.recipe.update": `${who} عدّل وصفة تصنيع`,
+    "bom.recipe.lengths": `${who} عدّل الأطوال المتاحة للعميل في وصفة`,
     "bom.recipe.delete": `${who} مسح وصفة تصنيع`,
     "bom.item.add": `${who} أضاف مكوّن لوصفة`,
     "bom.item.update": `${who} عدّل مكوّن في وصفة`,

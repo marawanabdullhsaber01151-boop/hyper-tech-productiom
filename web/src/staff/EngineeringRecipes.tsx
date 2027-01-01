@@ -8,6 +8,7 @@ import { t, type CopyKey } from "../copy";
 import { Button, Checkbox, ConfirmDialog, DataTable, Dialog, EmptyState, Field, InlineAlert, Input, Select, Stat, StatusPill, Textarea, type Column } from "../design/components";
 import { Plus } from "../design/icons";
 import { RecipeTree } from "./RecipeTree";
+import { RecipePortalPanel } from "./RecipePortalPanel";
 import { priceInUnit } from "./entryUnitCore";
 import { formatMoney, formatNumber } from "../lib/format";
 import {
@@ -129,6 +130,7 @@ function RecipeDetailPanel({ id, canEdit, lookups, onChanged, onGone }: { id: nu
         <Stat label={t("rcp.d.unitCost")} value={formatMoney(Number(piastersToEgp(cost.unitPiasters)))} />
       </div>
       {r.description ? <p class="eng-muted">{r.description}</p> : null}
+      <RecipePortalPanel recipeId={id} visible={r.portalVisible !== false} internal={r.itemType === "wip"} canEdit={canEdit} act={act} onChanged={refresh} />
 
       <div class="eng-toolbar">
         <h3 class="eng-h">{t("rcp.i.title")}</h3>

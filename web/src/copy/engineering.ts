@@ -366,6 +366,19 @@ export const engineeringCopy = {
   "bom.why.scrap": "÷ (1 − {p}%) هالك",
   "bom.why.fixed": "+ {n} هالك ثابت للتشغيلة",
   "bom.why.ceil": "واتقرّب لأعلى لعدد صحيح لأن الوحدة وحدة عدّ.",
+  "rcp.portal.title": "ظهور المنتج في البوابة",
+  "rcp.portal.visible": "يظهر للعميل في البوابة",
+  "rcp.portal.hint": "مستقل عن تفعيل الوصفة: تقدر توقف ظهوره للعميل وتفضل الوصفة شغّالة داخليًا.",
+  "rcp.portal.on": "ظاهر في البوابة",
+  "rcp.portal.off": "مخفي عن البوابة",
+  "rcp.portal.shown": "المنتج بقى ظاهر للعميل",
+  "rcp.portal.hidden": "المنتج اتخفى عن العميل",
+  "rcp.portal.lengths": "الأطوال المتاحة للعميل (بالمتر)",
+  "rcp.portal.lengthsHint": "اكتب الأطوال مفصولة بفاصلة (مثال: 1.5، 3، 5). العميل يختار الموديل ثم الطول، والطول بيروح لأمر الإنتاج. فاضي = من غير اختيار طول.",
+  "rcp.portal.lengthsBad": "الطول «{bad}» غير صالح (رقم موجب بالمتر).",
+  "rcp.portal.save": "حفظ الأطوال",
+  "rcp.portal.saved": "الأطوال اتحفظت",
+  "rcp.portal.internal": "ده منتج وسيط (داخلي): مش بيظهر في البوابة أبدًا.",
 } as const;
 
 registerCopy(engineeringCopy);

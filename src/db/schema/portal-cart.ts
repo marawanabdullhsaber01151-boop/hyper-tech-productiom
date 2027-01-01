@@ -24,6 +24,8 @@ export const portalCartItemsTable = pgTable(
     bomRecipeId: integer("bom_recipe_id")
       .notNull()
       .references(() => bomRecipesTable.id, { onDelete: "cascade" }),
+    // ADR 0091: الطول اللي العميل اختاره (null = موديل من غير أطوال)
+    lengthM: numeric("length_m", { precision: 8, scale: 3 }),
     qty: numeric("qty", { precision: 12, scale: 3 }).notNull().default("1"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -33,10 +35,11 @@ export const portalCartItemsTable = pgTable(
       .defaultNow(),
   },
   (table) => ({
-    memberRecipeUnique: uniqueIndex("portal_cart_items_member_recipe_unique").on(
+    memberRecipeUnique: uniqueIndex("portal_cart_items_member_recipe_length_unique").on(
       table.portalCustomerId,
       sql`COALESCE(${table.memberId}, 0)`,
       table.bomRecipeId,
+      sql`COALESCE(${table.lengthM}, 0)`,
     ),
   }),
 );
